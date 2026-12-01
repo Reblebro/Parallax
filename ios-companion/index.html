@@ -71,6 +71,21 @@
     </section>
     <section id="view-projects" class="view" aria-label="Projects">
       <div class="page-heading"><div class="eyebrow">DISTRIBUTED DEVELOPMENT</div><h1>Projects<span class="period">.</span></h1><p>Selected reports from Naroth-Bridge. A report is evidence of a saved snapshot, not proof a project is currently running.</p></div>
+      <article class="dev-console synapse-node" aria-labelledby="synapse-heading">
+        <div class="dev-head"><div><div class="eyebrow">PROJECT SYNAPSE / NAROTH</div><h2 id="synapse-heading">Node Link</h2></div><span class="mini-pill" id="synapse-link-state">NOT ENROLLED</span></div>
+        <p>One intelligence, many authorized interfaces. Node credentials are scoped to this browser. A verified bridge does not imply Naroth or Forge is running.</p>
+        <div class="dev-cells">
+          <div><span>NODE IDENTITY</span><strong id="synapse-node-id">Not enrolled</strong></div>
+          <div><span>BRIDGE / PROTOCOL</span><strong id="synapse-protocol">Unavailable</strong></div>
+          <div><span>NAROTH SOURCE</span><strong id="synapse-source">Not verified</strong></div>
+          <div><span>FORGE CONTROLLER</span><strong id="synapse-controller">No live observation</strong></div>
+          <div><span>GRANTED SCOPE</span><strong id="synapse-scope">None</strong></div>
+          <div><span>CREDENTIAL EXPIRES</span><strong id="synapse-expiry">Not enrolled</strong></div>
+        </div>
+        <div class="dev-actions"><button type="button" class="wide-btn" id="synapse-enroll">Enroll this browser</button><button type="button" class="quiet-btn" id="synapse-refresh">Verify node link</button><button type="button" class="quiet-btn" id="synapse-revoke">Revoke this node</button></div>
+        <p id="synapse-feedback" class="form-feedback" role="status">Enrollment is an explicit action. The bridge never grants code execution or release approval.</p>
+        <div class="hint">PWA credentials are accessible to scripts on this origin, not stored in a hardware secure enclave. Use a private HTTPS host; revocation remains available to the owner.</div>
+      </article>
       <article class="dev-console" aria-labelledby="dev-heading">
         <div class="dev-head"><div><div class="eyebrow">SETH.MAIN / VERIFIED EVIDENCE</div><h2 id="dev-heading">Development link</h2></div><span class="mini-pill" id="dev-link-state">UNPAIRED</span></div>
         <p id="dev-scope">Read-only inspection and existing experimental receipts. Mobile requests do not execute code or authorize releases.</p>
