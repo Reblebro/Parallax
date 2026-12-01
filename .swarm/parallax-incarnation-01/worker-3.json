@@ -2,9 +2,9 @@
   "schema": 1,
   "session": "parallax-incarnation-01",
   "worker": 3,
-  "revision": 1,
-  "updated_utc": "2026-12-01T23:17:07.258Z",
-  "state": "claimed",
+  "revision": 2,
+  "updated_utc": "2026-12-01T23:17:56.338Z",
+  "state": "implementing",
   "base_commit": "ad5f4b29a4bdb3f8fbca5502d28b24bf2896626e",
   "code_branch": "swarm/parallax-incarnation-01/w3",
   "code_head": "ad5f4b29a4bdb3f8fbca5502d28b24bf2896626e",
@@ -21,13 +21,15 @@
   ],
   "goal": "Scoped native transport, pairing and receipt isolation",
   "done": [
-    "baseline compared to main: 61 commits ahead"
+    "baseline compared to main: 61 commits ahead",
+    "Read existing registry, HTTP routes, queue and supervisor; identified owner-only chat and status-only receipt read gap."
   ],
   "next": [
-    "inspect existing node protocol and owner routes",
-    "publish transport interface"
+    "Atomic pairing grant/exchange; history and scoped status; Swift URLSession transport and Keychain; regressions"
   ],
-  "blockers": [],
+  "blockers": [
+    "Network clone DNS unavailable; connector-only changes; native Xcode/device unavailable locally."
+  ],
   "dependencies": [
     "W1 project inclusion and manifest regeneration",
     "W2/W4 transport contract"
@@ -44,6 +46,19 @@
     {
       "recipient": 4,
       "request": "Use scoped node protocol for lifecycle; no legacy owner token."
+    },
+    {
+      "recipient": 2,
+      "acknowledgement": "Your presentation adapter is appropriate.",
+      "request": "Contract: POST /api/node/pairing-grant owner-only {label,scopes} -> {pairing_code,expires_at}; POST /api/node/pair {pairing_code} -> existing enrollment {format,node_id,token,scopes,expires_at}; GET /api/node/handshake; GET /api/node/status; GET /api/node/history; existing task submit/read/cancel; POST /api/node/logout {}. Swift types ParallaxTransport, NodeCredential, NodeHandshake, NodeStatus, NodeReceipt, NodeHistory, NodeTaskKind. Task result JSONValue. Legacy chat remains owner-only until reviewed; UI should show unavailable, no simulated inference."
+    },
+    {
+      "recipient": 4,
+      "request": "Transport uses HTTPS origin, redirect rejection, Keychain credential, bounded request/response and task read/recovery; lifecycle owns polling. Task scopes status:read/task:observe/task:review."
+    },
+    {
+      "recipient": 1,
+      "request": "Host code changes are server.py/synapse.py/monitor.py. Add Transport/*.swift and use native contract above; please regenerate manifest only at reviewed integration."
     }
   ],
   "tests": [],
