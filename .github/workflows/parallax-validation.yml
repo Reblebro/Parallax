@@ -25,6 +25,10 @@ jobs:
           node --check ios-companion/sw.js
       - name: Offline service worker behavior
         run: node ios-companion/tests/smoke_sw.js
+      - name: Shell installer syntax and deterministic manifest
+        run: |
+          bash -n ios-companion/install_service.sh
+          python3 tools/build_candidate_manifest.py --verify
       - name: Python compile and pinned source integrity
         env:
           PYTHONPATH: ios-companion
