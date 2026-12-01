@@ -897,9 +897,13 @@ class Handler(BaseHTTPRequestHandler):
 
     def do_POST(self):
         path = urlsplit(self.path).path
-        if path not in ("/api/chat", "/api/client-event", "/api/phone-sample", "/api/phone-clear", "/api/phone-consent", "/api/dev/task", "/api/dev/cancel"):
+        if path not in ("/api/chat", "/api/client-event", "/api/phone-sample", "/api/phone-clear", "/api/phone-consent", "/api/dev/task", "/api/dev/cancel", "/api/node/enroll", "/api/node/revoke", "/api/node/task"):
             return self.send_json(404, {"error": "not found"})
-        if not self.authorized() or not self.safe_origin():
+        if not self.safe_origin():
+            return self.send_json(403,{"error":"origin_not_authorized"})
+        if path=="/api/node/task":
+            if NODE_REGISTRY is None:return self.send_json(503,{'error':'node_registry_unavailable'})
+        elif not self.authorized():
             return self.send_json(403, {"error": "not authorized"})
         if self.headers.get("Content-Type", "").split(";")[0].strip().lower() != "application/json":
             return self.send_json(415, {"error": "expected JSON"})
