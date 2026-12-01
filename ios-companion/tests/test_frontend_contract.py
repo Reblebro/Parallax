@@ -46,7 +46,10 @@ class BrowserContractTests(TestCase):
         js=(ROOT/'app.js').read_text()
         self.assertIn("$('dev-controller').textContent = 'Not connected';",js)
         self.assertIn("$('dev-last').textContent = 'No verified development result received.';",js)
-        self.assertIn("safeRemove(DEV_PENDING_KEY);token='';ready=false;",js)
+        self.assertIn("safeRemove(DEV_PENDING_KEY);safeRemove(NODE_TOKEN_KEY);safeRemove(NODE_ID_KEY);",js)
+        self.assertIn("token='';nodeToken='';nodeId='';ready=false;",js)
+        self.assertIn("const revokeNode=revokeNodeOnHost(priorToken,priorNodeId);",js)
+        self.assertIn("if(event.key===NODE_TOKEN_KEY||event.key===NODE_ID_KEY)",js)
 
     def test_other_tabs_observe_revocation(self):
         js=(ROOT/'app.js').read_text()
