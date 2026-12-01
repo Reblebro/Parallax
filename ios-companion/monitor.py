@@ -384,12 +384,21 @@ class MobileDevQueue:
         with self._db() as db:
             return [self.row(r) for r in db.execute('SELECT * FROM mobile_dev_tasks ORDER BY created DESC,id DESC LIMIT ?', (limit,))]
 
-    def cancel(self,request_id):
+    def cancel(self,request_id,node_id=None):
         rid=self.clean_id(request_id)
+        if node_id is not None:self.clean_id(node_id)
         with self._db() as db:
-            db.execute("UPDATE mobile_dev_tasks SET state='cancelled',finished=? WHERE id=? AND state='queued'",
-                       (int(time.time()),rid))
-            return self.row(db.execute('SELECT * FROM mobile_dev_tasks WHERE id=?',(rid,)).fetchone())
+            if node_id is None:
+                db.execute("UPDATE mobile_dev_tasks SET state='cancelled',finished=? WHERE id=? AND state='queued'",
+                           (int(time.time()),rid))
+                row=db.execute('SELECT * FROM mobile_dev_tasks WHERE id=?',(rid,)).fetchone()
+            else:
+                db.execute("UPDATE mobile_dev_tasks SET state='cancelled',finished=? "
+                           "WHERE id=? AND node_id=? AND state='queued'",
+                           (int(time.time()),rid,node_id))
+                row=db.execute('SELECT * FROM mobile_dev_tasks WHERE id=? AND node_id=?',
+                               (rid,node_id)).fetchone()
+            return self.row(row)
 
     def claim(self,now=None):
         now=int(time.time() if now is None else now)
