@@ -359,6 +359,8 @@ class MobileDevQueue:
         if type(kind) is not str or kind not in DEV_KINDS:raise ValueError('unsupported development task')
         now=int(time.time() if now is None else now)
         with self._db() as db:
+            # Serialize check-and-insert across concurrent enrolled devices.
+            db.execute('BEGIN IMMEDIATE')
             row=db.execute('SELECT * FROM mobile_dev_tasks WHERE id=?',(rid,)).fetchone()
             if row is not None:
                 if row[1]!=kind or row[7]!=node_id:raise ValueError('request ID belongs to a different node or action')
@@ -403,6 +405,7 @@ class MobileDevQueue:
     def claim(self,now=None):
         now=int(time.time() if now is None else now)
         with self._db() as db:
+            db.execute('BEGIN IMMEDIATE')
             db.execute("UPDATE mobile_dev_tasks SET state='expired',finished=? WHERE state='queued' AND expires<=?",(now,now))
             row=db.execute("SELECT * FROM mobile_dev_tasks WHERE state='queued' ORDER BY created,id LIMIT 1").fetchone()
             if row is None:return None
