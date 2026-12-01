@@ -365,6 +365,9 @@ class MobileDevQueue:
             if row is not None:
                 if row[1]!=kind or row[7]!=node_id:raise ValueError('request ID belongs to a different node or action')
                 return dict(self.row(row),duplicate=True)
+            if node_id is not None:
+                retained=db.execute("SELECT count(*) FROM mobile_dev_tasks WHERE node_id=?", (node_id,)).fetchone()[0]
+                if retained>=512:raise OverflowError('node receipt capacity reached')
             count=db.execute("SELECT count(*) FROM mobile_dev_tasks WHERE state IN ('queued','processing')").fetchone()[0]
             if count>=24:raise OverflowError('queue capacity reached')
             db.execute('INSERT INTO mobile_dev_tasks(id,kind,created,expires,state,node_id) VALUES (?,?,?,?,?,?)',
@@ -385,6 +388,14 @@ class MobileDevQueue:
         if type(limit) is not int or not 1<=limit<=20:raise ValueError('invalid limit')
         with self._db() as db:
             return [self.row(r) for r in db.execute('SELECT * FROM mobile_dev_tasks ORDER BY created DESC,id DESC LIMIT ?', (limit,))]
+
+    def node_history(self,node_id,limit=20):
+        self.clean_id(node_id)
+        if type(limit) is not int or not 1<=limit<=20:raise ValueError('invalid limit')
+        with self._db() as db:
+            return [self.row(r) for r in db.execute(
+                'SELECT * FROM mobile_dev_tasks WHERE node_id=? ORDER BY created DESC,id DESC LIMIT ?',
+                (node_id,limit))]
 
     def cancel(self,request_id,node_id=None):
         rid=self.clean_id(request_id)
@@ -428,4 +439,9 @@ class MobileDevQueue:
         now=int(time.time() if now is None else now)
         with self._db() as db:
             db.execute("UPDATE mobile_dev_tasks SET state='expired',finished=? WHERE state='queued' AND expires<=?",(now,now))
-            db.execute("DELETE FROM mobile_dev_tasks WHERE state NOT IN ('queued','processing') AND finished < ?",(now-7*86400,))
+            # Native receipts outlive the 14-day credential; a late retry cannot
+            # recreate a completed operation during the same credential lifetime.
+            db.execute("DELETE FROM mobile_dev_tasks WHERE state NOT IN ('queued','processing') "
+                       "AND finished < ? AND node_id IS NULL",(now-7*86400,))
+            db.execute("DELETE FROM mobile_dev_tasks WHERE state NOT IN ('queued','processing') "
+                       "AND finished < ? AND node_id IS NOT NULL",(now-15*86400,))

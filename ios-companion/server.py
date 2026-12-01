@@ -746,6 +746,19 @@ def development_snapshot():
                 'automatic_model_generation':False,'waypoints_configured':integration['waypoints']=='configured'},
             'observed_at':int(time.time()),'connection':'authenticated_http_not_inference'}
 
+def strict_json(raw):
+    def unique(pairs):
+        obj = {}
+        for key, value in pairs:
+            if key in obj:
+                raise ValueError("duplicate JSON key")
+            obj[key] = value
+        return obj
+    def reject_constant(value):
+        raise ValueError("non-finite JSON constant")
+    return json.loads(raw.decode("utf-8"), object_pairs_hook=unique, parse_constant=reject_constant)
+
+
 class Handler(BaseHTTPRequestHandler):
     protocol_version = "HTTP/1.1"
     server_version = "Seth-iOS/0.7.3"
@@ -805,7 +818,9 @@ class Handler(BaseHTTPRequestHandler):
             mime = "application/manifest+json" if path.endswith("webmanifest") else guess_type(file.name)[0] or "application/octet-stream"
             cache = "no-store" if path in ("/", "/index.html", "/sw.js", "/app.js", "/style.css") else "public, max-age=86400"
             return self.send_bytes(200, body, mime, cache)
-        if path in ("/api/node/handshake","/api/node/task"):
+        if path in ("/api/node/handshake","/api/node/task","/api/node/status","/api/node/history"):
+            if parsed.query and path!="/api/node/task":
+                return self.send_json(400,{'error':'unexpected_query'})
             if NODE_REGISTRY is None:return self.send_json(503,{'error':'node_registry_unavailable'})
             try:subject=NODE_REGISTRY.authenticate(self.headers.get("Authorization",""))
             except (OSError,sqlite3.Error):
@@ -818,7 +833,27 @@ class Handler(BaseHTTPRequestHandler):
                     return self.send_json(200,node_handshake(subject,integration,status,VERSION,DEV_QUEUE is not None))
                 except (OSError,sqlite3.Error):
                     return self.send_json(503,{'error':'controller_status_unavailable'})
-            query=parse_qs(parsed.query)
+            if path=="/api/node/status":
+                snapshot=MONITOR.snapshot() if MONITOR is not None else {}
+                sample=snapshot.get('sample') or {}
+                memory=sample.get('memory') or {}
+                gpu=sample.get('gpu') or {}
+                collection=snapshot.get('collection') or {}
+                return self.send_json(200,{'format':'parallax-native-status-v1',
+                    'bridge_version':VERSION,'observed_at':int(time.time()),
+                    'sample_at':sample.get('time'),'collector_healthy':collection.get('healthy',False),
+                    'cpu_percent':sample.get('cpu_percent'),'memory_percent':memory.get('percent'),
+                    'gpu_percent':gpu.get('percent'),'gpu_measured_at':sample.get('gpu_measured_at'),
+                    'scope':'host_only','chat_available':False})
+            if not set(subject['scopes']).intersection(('task:observe','task:review')):
+                return self.send_json(403,{'error':'node_scope_or_credential_denied'})
+            if path=="/api/node/history":
+                if DEV_QUEUE is None:return self.send_json(503,{'error':'task_queue_unavailable'})
+                try:entries=DEV_QUEUE.node_history(subject['node_id'])
+                except (OSError,sqlite3.Error):
+                    return self.send_json(503,{'error':'task_queue_unavailable'})
+                return self.send_json(200,{'receipts':entries})
+            query=parse_qs(parsed.query,keep_blank_values=True)
             if set(query)!={'id'} or len(query['id'])!=1:
                 return self.send_json(400,{'error':'invalid_request_id'})
             if DEV_QUEUE is None:return self.send_json(503,{'error':'task_queue_unavailable'})
@@ -896,12 +931,20 @@ class Handler(BaseHTTPRequestHandler):
               "scope":"Recent structured observations; no messages, private paths or sensitive phone data"})
 
     def do_POST(self):
-        path = urlsplit(self.path).path
-        if path not in ("/api/chat", "/api/client-event", "/api/phone-sample", "/api/phone-clear", "/api/phone-consent", "/api/dev/task", "/api/dev/cancel", "/api/node/enroll", "/api/node/revoke", "/api/node/task", "/api/node/cancel"):
+        # A rejected request may leave unread bytes; never parse them as a new
+        # request on this connection. Reject ambiguous message framing.
+        self.close_connection = True
+        if self.headers.get_all("Transfer-Encoding") or len(self.headers.get_all("Content-Length",[])) != 1:
+            return self.send_json(400,{"error":"invalid_message_framing"})
+        parsed = urlsplit(self.path)
+        path = parsed.path
+        if path.startswith("/api/node/") and parsed.query:
+            return self.send_json(400,{"error":"unexpected_query"})
+        if path not in ("/api/chat", "/api/client-event", "/api/phone-sample", "/api/phone-clear", "/api/phone-consent", "/api/dev/task", "/api/dev/cancel", "/api/node/enroll", "/api/node/revoke", "/api/node/task", "/api/node/cancel", "/api/node/pairing-grant", "/api/node/pair", "/api/node/logout"):
             return self.send_json(404, {"error": "not found"})
         if not self.safe_origin():
             return self.send_json(403,{"error":"origin_not_authorized"})
-        if path in ("/api/node/task","/api/node/cancel"):
+        if path in ("/api/node/task","/api/node/cancel","/api/node/pair","/api/node/logout"):
             if NODE_REGISTRY is None:return self.send_json(503,{'error':'node_registry_unavailable'})
         elif not self.authorized():
             return self.send_json(403, {"error": "not authorized"})
@@ -911,7 +954,31 @@ class Handler(BaseHTTPRequestHandler):
             n = int(self.headers.get("Content-Length", "-1"))
             if not 0 < n <= MAX_BODY:
                 return self.send_json(413, {"error": "request too large"})
-            req = json.loads(self.rfile.read(n))
+            body = self.rfile.read(n)
+            if len(body)!=n:raise ValueError("truncated body")
+            req = strict_json(body)
+            if path == "/api/node/pairing-grant":
+                if NODE_REGISTRY is None:return self.send_json(503,{'error':'node_registry_unavailable'})
+                if n>512 or type(req) is not dict or set(req)!={'label','scopes'}:
+                    raise ValueError('invalid pairing grant')
+                try:grant=NODE_REGISTRY.pairing_grant(req['label'],req['scopes'],
+                            review_allowed=integration_preflight()['review_requests'])
+                except PermissionError:return self.send_json(403,{'error':'review_enrollment_disabled'})
+                except OverflowError:return self.send_json(429,{'error':'pairing_limit_reached'})
+                return self.send_json(201,grant)
+            if path == "/api/node/pair":
+                if n>256 or type(req) is not dict or set(req)!={'pairing_code'}:
+                    raise ValueError('invalid pairing')
+                try:issued=NODE_REGISTRY.redeem_pairing(req['pairing_code'],
+                            review_allowed=integration_preflight()['review_requests'])
+                except PermissionError:return self.send_json(403,{'error':'pairing_denied'})
+                except OverflowError:return self.send_json(429,{'error':'node_limit_reached'})
+                return self.send_json(201,issued) if issued else self.send_json(403,{'error':'pairing_denied'})
+            if path == "/api/node/logout":
+                if req!={}:raise ValueError('invalid logout')
+                subject=NODE_REGISTRY.authenticate(self.headers.get("Authorization",""))
+                if subject is None:return self.send_json(401,{'error':'node_credential_required'})
+                return self.send_json(200,{'revoked':NODE_REGISTRY.revoke(subject['node_id'])})
             if path == "/api/node/enroll":
                 if NODE_REGISTRY is None:return self.send_json(503,{'error':'node_registry_unavailable'})
                 if n>512 or type(req) is not dict or set(req)!={'label','scopes'}:
@@ -991,7 +1058,7 @@ class Handler(BaseHTTPRequestHandler):
                 result = {'status':'accepted'}
             else:
                 result = respond_chat(req)
-        except (ValueError, UnicodeError, TypeError):
+        except (ValueError, UnicodeError, TypeError, RecursionError):
             return self.send_json(400, {"error": "invalid request"})
         except (OSError,sqlite3.Error):
             return self.send_json(503, {"error": "development state unavailable"})

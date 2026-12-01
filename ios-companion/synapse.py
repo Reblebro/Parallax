@@ -22,6 +22,8 @@ HEX_SHA = re.compile(r"[0-9a-f]{40}\Z")
 SUPERVISOR_FORMAT = "seth-development-supervisor-v1"
 PROTOCOL = "parallax-naroth-node-v1"
 TOKEN_TTL_SECONDS = 14 * 86400
+PAIR_TTL_SECONDS = 300
+PAIR_CODE = re.compile(r"pxp1_[A-Za-z0-9_-]{43}\Z")
 FRESH_SECONDS = 10
 
 
@@ -38,12 +40,19 @@ class NodeRegistry:
                 expires_at INTEGER NOT NULL,
                 revoked_at INTEGER
             )""")
+            db.execute("""CREATE TABLE IF NOT EXISTS parallax_pairing_grants (
+                code_sha256 TEXT PRIMARY KEY,
+                label TEXT NOT NULL,
+                scopes TEXT NOT NULL,
+                expires_at INTEGER NOT NULL
+            )""")
 
     @staticmethod
     def _digest(token):
         return hashlib.sha256(token.encode("ascii")).hexdigest()
 
-    def issue(self, label, scopes, review_allowed=False, now=None):
+    @staticmethod
+    def _validate_enrollment(label, scopes, review_allowed):
         if type(label) is not str or not LABEL.fullmatch(label):
             raise ValueError("invalid node label")
         if type(scopes) is not list or not scopes or len(scopes) > 3 \
@@ -54,24 +63,60 @@ class NodeRegistry:
             raise ValueError("status:read is required for node recovery")
         if "task:review" in scopes and not review_allowed:
             raise PermissionError("owner review enrollment disabled")
-        now = int(time.time() if now is None else now)
+    def _issue_locked(self, db, label, scopes, now):
         token = "px1_" + secrets.token_urlsafe(32)
         node_id = secrets.token_hex(16)
-        with self.monitor._db() as db:
-            # A write reservation makes the per-node enrollment cap atomic.
-            db.execute("BEGIN IMMEDIATE")
-            db.execute("DELETE FROM parallax_nodes WHERE expires_at<? OR "
-                       "(revoked_at IS NOT NULL AND revoked_at<?)",
-                       (now-30*86400,now-30*86400))
-            active = db.execute("SELECT COUNT(*) FROM parallax_nodes "
-                                "WHERE revoked_at IS NULL AND expires_at>?", (now,)).fetchone()[0]
-            if active >= 8:
-                raise OverflowError("node enrollment limit")
-            db.execute("INSERT INTO parallax_nodes "
-                       "(node_id,token_sha256,label,scopes,issued_at,expires_at) VALUES (?,?,?,?,?,?)",
-                       (node_id,self._digest(token),label,json.dumps(sorted(scopes)),now,now+TOKEN_TTL_SECONDS))
+        db.execute("DELETE FROM parallax_nodes WHERE expires_at<? OR "
+                   "(revoked_at IS NOT NULL AND revoked_at<?)",
+                   (now-30*86400,now-30*86400))
+        active = db.execute("SELECT COUNT(*) FROM parallax_nodes "
+                            "WHERE revoked_at IS NULL AND expires_at>?", (now,)).fetchone()[0]
+        if active >= 8:
+            raise OverflowError("node enrollment limit")
+        db.execute("INSERT INTO parallax_nodes "
+                   "(node_id,token_sha256,label,scopes,issued_at,expires_at) VALUES (?,?,?,?,?,?)",
+                   (node_id,self._digest(token),label,json.dumps(sorted(scopes)),now,now+TOKEN_TTL_SECONDS))
         return {"format":PROTOCOL,"node_id":node_id,"token":token,
                 "scopes":sorted(scopes),"expires_at":now+TOKEN_TTL_SECONDS}
+
+    def issue(self, label, scopes, review_allowed=False, now=None):
+        self._validate_enrollment(label, scopes, review_allowed)
+        now = int(time.time() if now is None else now)
+        with self.monitor._db() as db:
+            db.execute("BEGIN IMMEDIATE")
+            return self._issue_locked(db, label, scopes, now)
+
+    def pairing_grant(self, label, scopes, review_allowed=False, now=None):
+        """Owner creates an opaque 256-bit, five-minute, single-use grant."""
+        self._validate_enrollment(label, scopes, review_allowed)
+        now = int(time.time() if now is None else now)
+        code = "pxp1_" + secrets.token_urlsafe(32)
+        with self.monitor._db() as db:
+            db.execute("BEGIN IMMEDIATE")
+            db.execute("DELETE FROM parallax_pairing_grants WHERE expires_at<=?", (now,))
+            if db.execute("SELECT COUNT(*) FROM parallax_pairing_grants").fetchone()[0] >= 8:
+                raise OverflowError("pending pairing limit")
+            db.execute("INSERT INTO parallax_pairing_grants VALUES (?,?,?,?)",
+                       (self._digest(code), label, json.dumps(sorted(scopes)), now+PAIR_TTL_SECONDS))
+        return {"pairing_code":code,"expires_at":now+PAIR_TTL_SECONDS}
+
+    def redeem_pairing(self, code, review_allowed=False, now=None):
+        """Consume and issue atomically; racing requests cannot enroll twice."""
+        if type(code) is not str or not PAIR_CODE.fullmatch(code):
+            return None
+        now = int(time.time() if now is None else now)
+        with self.monitor._db() as db:
+            db.execute("BEGIN IMMEDIATE")
+            digest = self._digest(code)
+            row = db.execute("SELECT label,scopes FROM parallax_pairing_grants "
+                             "WHERE code_sha256=? AND expires_at>?", (digest,now)).fetchone()
+            if row is None:
+                return None
+            scopes = json.loads(row[1])
+            self._validate_enrollment(row[0], scopes, review_allowed)
+            issued = self._issue_locked(db, row[0], scopes, now)
+            db.execute("DELETE FROM parallax_pairing_grants WHERE code_sha256=?", (digest,))
+            return issued
 
     def authenticate(self, authorization, required="status:read", now=None):
         if type(authorization) is not str or len(authorization) > 180 \
