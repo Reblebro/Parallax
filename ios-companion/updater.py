@@ -25,11 +25,11 @@ import time
 
 REPO = 'Reblebro/Parallax'
 PATH = 'ios-companion'
-ALLOWED = ('server.py','monitor.py','updater.py','index.html','app.js','style.css','sw.js',
+ALLOWED = ('server.py','monitor.py','synapse.py','updater.py','index.html','app.js','style.css','sw.js',
            'manifest.webmanifest','icon.svg','icon-192.png','icon-512.png')
 MANIFEST = 'update-manifest.json'
 CHANNEL = f'repos/{REPO}/contents/{PATH}/activation-channel.json?ref=main'
-LIMITS = {'server.py':150000,'monitor.py':100000,'updater.py':150000,'index.html':100000,'app.js':160000,
+LIMITS = {'server.py':150000,'monitor.py':100000,'synapse.py':50000,'updater.py':150000,'index.html':100000,'app.js':160000,
           'style.css':120000,'sw.js':25000,'manifest.webmanifest':6000,
           'icon.svg':20000,'icon-192.png':100000,'icon-512.png':150000}
 SHA = re.compile(r'[0-9a-f]{40}')
@@ -131,7 +131,7 @@ def verify_files(root, manifest):
             raise ValueError('missing or unsafe release file: '+name)
         if hashlib.sha256(path.read_bytes()).hexdigest()!=expected:
             raise ValueError('hash mismatch: '+name)
-    for name in ('server.py','monitor.py','updater.py'):
+    for name in ('server.py','monitor.py','synapse.py','updater.py'):
         ast.parse((root/name).read_text(encoding='utf-8'), filename=name)
     if f'VERSION = "{manifest["version"]}"' not in (root/'server.py').read_text():
         raise ValueError('server release identity mismatch')
