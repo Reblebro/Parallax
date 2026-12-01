@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Parallax v0.7.2: user-initiated installation. Private loopback host, managed versioned releases.
+# Parallax v0.7.3: user-initiated installation. Private loopback host, managed versioned releases.
 set -euo pipefail
 source_dir="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
 app="$HOME/.local/share/seth-ios"
@@ -7,7 +7,7 @@ units="$HOME/.config/systemd/user"
 mkdir -p "$app/releases" "$app/updates" "$units" "$HOME/.config/seth-ios"
 chmod 700 "$app" "$app/releases" "$app/updates" "$HOME/.config/seth-ios"
 # Update the installed managed release only after verifying every source hash.
-release="$app/releases/0.7.2-initial"
+release="$app/releases/0.7.3-initial"
 old_target=""
 if [[ -L "$app/current" ]]; then
   old_target="$(readlink -f "$app/current")"
@@ -55,7 +55,7 @@ sys.path.insert(0,str(root))
 import updater
 incoming=updater.verify_manifest((root/updater.MANIFEST).read_bytes())
 existing=updater.verify_manifest((release/updater.MANIFEST).read_bytes())
-if incoming!=existing:raise SystemExit('Existing v0.7.2 release conflicts; preserving it')
+if incoming!=existing:raise SystemExit('Existing v0.7.3 release conflicts; preserving it')
 updater.verify_files(release,existing)
 PYEXISTING
 fi
@@ -89,7 +89,7 @@ PYSEQ
 fi
 cat > "$units/seth-ios.service" <<'UNIT'
 [Unit]
-Description=Parallax v0.7.2 private bridge + host telemetry collector
+Description=Parallax v0.7.3 private bridge + host telemetry collector
 After=network.target
 
 [Service]
@@ -142,12 +142,12 @@ from pathlib import Path
 folder=Path(sys.argv[1]).resolve()
 sys.path.insert(0,str(folder))
 import updater
-if not updater.probe('0.7.2'):
+if not updater.probe('0.7.3'):
     raise SystemExit('Parallax bridge / collector did not pass readiness probes')
 PYPROBE
 changed=0
 trap - ERR
-printf 'Parallax v0.7.2 installed on 127.0.0.1:8787; local host telemetry collects every 2s.\n'
+printf 'Parallax v0.7.3 installed on 127.0.0.1:8787; local host telemetry collects every 2s.\n'
 printf 'A private HTTPS proxy is required for the iPhone; service worker updates its UI after host activation.\n'
 printf 'GitHub source updates run via gh authentication and a 15-minute user timer.\n'
 printf 'Pairing token: cat ~/.config/seth-ios/token (do not publish).\n'
