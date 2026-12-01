@@ -47,7 +47,7 @@ EVENT_FINGERPRINTS = {}
 EVENT_SEQUENCE = 0
 MAX_BODY = 16 * 1024
 STARTED = time.monotonic()
-VERSION = "0.7.2"
+VERSION = "0.7.3"
 MONITOR = None
 DEV_QUEUE = None
 DEV_WORKER = None
@@ -748,7 +748,7 @@ def development_snapshot():
 
 class Handler(BaseHTTPRequestHandler):
     protocol_version = "HTTP/1.1"
-    server_version = "Seth-iOS/0.7.2"
+    server_version = "Seth-iOS/0.7.3"
 
     def log_message(self, fmt, *args):
         # Never print authorization tokens, URL query strings or message contents.
@@ -858,7 +858,7 @@ class Handler(BaseHTTPRequestHandler):
                                            'version':VERSION,'integrity':'failed'})
             return self.send_json(200,report)
         if path == "/api/version":
-            return self.send_json(200, {"version": VERSION, "build": "seth-ios-v0.7.2", "update_channel":"GitHub via local updater"})
+            return self.send_json(200, {"version": VERSION, "build": "seth-ios-v0.7.3", "update_channel":"GitHub via local updater"})
         if path == "/api/overview":
             return self.send_json(200, live_overview())
         if path == "/api/telemetry":
@@ -1026,7 +1026,7 @@ def main(argv=None):
     dev_thread.start()
     with ThreadingHTTPServer((args.host, args.port), Handler) as httpd:
         httpd.auth_token = token
-        print(f"Seth.iOS v{VERSION}: http://{args.host}:{args.port}/", flush=True)
+        print(f"Parallax v{VERSION}: http://{args.host}:{args.port}/", flush=True)
         print("Pair locally with: cat ~/.config/seth-ios/token (never share it publicly)", flush=True)
         try:
             httpd.serve_forever(poll_interval=0.5)
