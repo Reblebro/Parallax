@@ -8,7 +8,12 @@
   const MODE_KEY = 'seth-ios-selected-mode-v2';
   const TAB_KEY = 'seth-ios-selected-tab-v2';
   const PHONE_DIAG_KEY = 'seth-ios-phone-diagnostics-optin-v1';
-  const DEV_PENDING_KEY = 'seth-mobile-pending-observation-v1';
+  const DEV_PENDING_KEY = 'parallax-synapse-pending-v1';
+  const NODE_TOKEN_KEY = 'parallax-synapse-token-v1';
+  const NODE_ID_KEY = 'parallax-synapse-id-v1';
+  let nodeToken = safeGet(NODE_TOKEN_KEY) || '';
+  let nodeId = safeGet(NODE_ID_KEY) || '';
+  let nodeLastProbe = 0;
   const PHONE_SECONDS = 5000;
   const MAX_ENTRIES = 48;
   const MAX_SAVED_BYTES = 85000;
@@ -434,6 +439,95 @@
 
   // The server owns task state. This device keeps only a single explicit,
   // bounded request ID so an interrupted delivery can safely be retried.
+  // Node-scoped protocol. Never reuse a node token for chat or owner approvals.
+  async function nodeApi(path, options={}) {
+    const credential=nodeToken;
+    if(!credential)throw new Error('node_not_enrolled');
+    const controller=new AbortController();
+    const timeout=setTimeout(()=>controller.abort(),7000);
+    try {
+      const response=await fetch(path,{
+        method:options.method||'GET',
+        body:options.body,
+        headers:{Authorization:'Bearer '+credential,
+                 ...(options.body?{'Content-Type':'application/json'}:{})},
+        credentials:'same-origin',cache:'no-store',signal:controller.signal
+      });
+      const data=await response.json();
+      if(!response.ok)throw new Error(data?.error||'node_http_'+response.status);
+      return data;
+    } finally {clearTimeout(timeout);}
+  }
+  function resetNodePanel(status='NOT ENROLLED') {
+    $('synapse-link-state').textContent=status;
+    $('synapse-node-id').textContent=nodeId?nodeId.slice(0,12)+'…':'Not enrolled';
+    $('synapse-protocol').textContent='Unavailable';
+    $('synapse-source').textContent='Not verified';
+    $('synapse-controller').textContent='No live observation';
+    $('synapse-scope').textContent='None';
+    $('synapse-expiry').textContent='Not verified';
+  }
+  async function refreshNode(force=false) {
+    if(!nodeToken){resetNodePanel();return;}
+    if(document.visibilityState==='hidden')return;
+    if(!force && Date.now()-nodeLastProbe<8000)return;
+    const epoch=identityEpoch,credential=nodeToken;
+    try {
+      const result=await nodeApi('/api/node/handshake');
+      if(epoch!==identityEpoch || credential!==nodeToken)return;
+      if(result.format!=='parallax-naroth-node-v1'||result.protocol_version!==1)
+        throw new Error('unsupported_protocol');
+      nodeLastProbe=Date.now();
+      $('synapse-link-state').textContent='AUTHENTICATED';
+      $('synapse-node-id').textContent=result.node.node_id.slice(0,12)+'…';
+      $('synapse-protocol').textContent='Bridge verified · v'+result.protocol_version;
+      $('synapse-source').textContent=(result.naroth?.state||'unknown').replaceAll('_',' ');
+      const sup=result.naroth?.supervisor||{};
+      $('synapse-controller').textContent=sup.state==='recent_heartbeat'
+        ? (sup.controller_running?'Recent bounded session':'Recent '+(sup.phase||'supervisor')+' status')
+        : sup.state==='stale'?'STALE · not live'
+        : (sup.state||'not configured').replaceAll('_',' ');
+      $('synapse-scope').textContent=(result.node.scopes||[]).join(', ')||'None';
+      $('synapse-expiry').textContent=result.node.expires_at
+        ? new Date(result.node.expires_at*1000).toLocaleString():'Unknown';
+      $('synapse-feedback').textContent='Authenticated bridge. Development execution: disabled. Owner controls production releases.';
+    } catch(e) {
+      if(epoch!==identityEpoch || credential!==nodeToken)return;
+      resetNodePanel(navigator.onLine?'UNVERIFIED':'OFFLINE');
+      $('synapse-feedback').textContent='No authenticated node observation. '+(e.message==='node_credential_required'?'Credential expired or revoked.':'Bridge unavailable or protocol incompatible.');
+    }
+  }
+  $('synapse-enroll').addEventListener('click',async()=>{
+    if(!token){$('synapse-feedback').textContent='Pair with the owner host before enrolling this browser.';return;}
+    if(nodeToken){$('synapse-feedback').textContent='This browser already has a node identity. Revoke it before replacing.';return;}
+    const epoch=identityEpoch;
+    $('synapse-feedback').textContent='Requesting a scoped, expiring node identity…';
+    try {
+      const result=await api('/api/node/enroll',{method:'POST',body:JSON.stringify({
+        label:'Parallax browser',scopes:['status:read','task:observe']})});
+      if(epoch!==identityEpoch||!token)return;
+      if(result.format!=='parallax-naroth-node-v1' ||
+         !/^[0-9a-f]{32}$/.test(result.node_id) || !/^px1_[\w-]{36,}$/.test(result.token))
+        throw new Error('invalid_enrollment_response');
+      nodeToken=result.token;nodeId=result.node_id;
+      safeSet(NODE_TOKEN_KEY,nodeToken);safeSet(NODE_ID_KEY,nodeId);
+      $('synapse-feedback').textContent='Node enrolled. Confirming live protocol handshake…';
+      refreshNode(true);
+    } catch {if(epoch===identityEpoch)$('synapse-feedback').textContent='Enrollment failed. No new local node identity accepted.';}
+  });
+  $('synapse-refresh').addEventListener('click',()=>refreshNode(true));
+  $('synapse-revoke').addEventListener('click',async()=>{
+    if(!token||!nodeId){$('synapse-feedback').textContent='No paired owner host or registered node to revoke.';return;}
+    const epoch=identityEpoch,revokedId=nodeId;
+    try {
+      const response=await api('/api/node/revoke',{method:'POST',body:JSON.stringify({node_id:revokedId})});
+      if(epoch!==identityEpoch||revokedId!==nodeId)return;
+      if(typeof response.revoked!=='boolean')throw new Error('invalid_revocation_response');
+      nodeToken='';nodeId='';safeRemove(NODE_TOKEN_KEY);safeRemove(NODE_ID_KEY);safeRemove(DEV_PENDING_KEY);
+      resetNodePanel();
+      $('synapse-feedback').textContent='Host confirmed revocation; this browser has no node credential.';
+    } catch {if(epoch===identityEpoch)$('synapse-feedback').textContent='Host revocation NOT confirmed. Credential retained for a later attempt.';}
+  });
   let devInFlight = false;
   let devLastPoll = 0;
   function devPending() {
