@@ -1,7 +1,7 @@
 (() => {
   'use strict';
   const $ = id => document.getElementById(id);
-  const APP_VERSION = '0.7.2';
+  const APP_VERSION = '0.7.3';
   const MODES = ['native', 'chat', 'explore', 'challenge'];
   const HISTORY_KEY = 'seth-ios-conversations-v2';
   const TOKEN_KEY = 'seth-ios-token';
@@ -41,7 +41,7 @@
   let lastPhone = null;
   let sampleFrameInProgress = false;
   let lastFpsAt = 0;
-  const friendlyMode = mode => mode === 'native' ? 'Native Seth' : `Ollama / ${mode}`;
+  const friendlyMode = mode => mode === 'native' ? 'Native Naroth' : `Ollama / ${mode}`;
 
   function safeGet(key) { try { return localStorage.getItem(key); } catch { return null; } }
   function safeSet(key, value) { try { localStorage.setItem(key, value); return true; } catch { return false; } }
