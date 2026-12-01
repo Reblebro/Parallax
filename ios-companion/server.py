@@ -25,7 +25,7 @@ from synapse import NodeRegistry, handshake as node_handshake, supervisor_observ
 ROOT = Path(__file__).resolve().parent
 def detect_repo():
     """Locate installed Seth without taking a path from an untrusted request."""
-    explicit = os.environ.get("SETH_IOS_REPO")
+    explicit = os.environ.get("PARALLAX_NAROTH_REPO") or os.environ.get("SETH_IOS_REPO")
     if explicit:
         return Path(explicit).expanduser().resolve()
     for directory in (Path.home() / "Naroth", ROOT.parent, Path.home() / "Seth-Code", Path.home() / "Seth"):
@@ -35,7 +35,7 @@ def detect_repo():
 
 
 REPO = detect_repo()
-REPORT_DIR = Path(os.environ.get("SETH_IOS_REPORT_DIR", "~/Dropbox/Seth-Bridge")).expanduser()
+REPORT_DIR = Path(os.environ.get("PARALLAX_REPORT_DIR",os.environ.get("SETH_IOS_REPORT_DIR", "~/Dropbox/Seth-Bridge"))).expanduser()
 PROJECT_FILES = {"anubis": "anubis.json", "scale": "scale.json", "scale-build": "scale-build.json"}
 PROJECT_FORMATS = {"anubis": "seth-report-bridge-v1", "scale": "seth-report-bridge-v1", "scale-build": "seth-build-report-v1"}
 PROJECT_FIELDS = ("lines", "bytes", "matched_lines", "recognized_lines", "low_address_faults", "native_frame_count", "omitted_events", "reported_exit_code")
@@ -67,14 +67,14 @@ CHAT_LOCK = threading.Lock()
 
 
 def token_file():
-    return Path(os.environ.get("SETH_IOS_TOKEN_FILE", "~/.config/seth-ios/token")).expanduser()
+    return Path(os.environ.get("PARALLAX_TOKEN_FILE",os.environ.get("SETH_IOS_TOKEN_FILE", "~/.config/parallax/token"))).expanduser()
 
 
 def get_token():
-    env = os.environ.get("SETH_IOS_TOKEN")
+    env = os.environ.get("PARALLAX_TOKEN") or os.environ.get("SETH_IOS_TOKEN")
     if env:
         if len(env) < 24:
-            raise ValueError("SETH_IOS_TOKEN must contain at least 24 characters")
+            raise ValueError("Parallax pairing token must contain at least 24 characters")
         return env
     path = token_file()
     path.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
@@ -457,8 +457,8 @@ def respond_chat(req):
 # integration settings live outside versioned release folders and survive rollback.
 INTEGRATION_FORMAT = 'seth-mobile-integration-v1'
 INTEGRATION_KEYS = {'format','main_repo','selfdev_state','waypoint_db','review_requests_enabled'}
-INTEGRATION_FILE = Path(os.environ.get('SETH_IOS_INTEGRATION_FILE',
-                           '~/.config/seth-ios/integration.json')).expanduser()
+INTEGRATION_FILE = Path(os.environ.get('PARALLAX_INTEGRATION_FILE',os.environ.get('SETH_IOS_INTEGRATION_FILE',
+                           '~/.config/parallax/integration.json'))).expanduser()
 
 def integration_config():
     if not INTEGRATION_FILE.exists() and not INTEGRATION_FILE.is_symlink():
@@ -858,7 +858,7 @@ class Handler(BaseHTTPRequestHandler):
                                            'version':VERSION,'integrity':'failed'})
             return self.send_json(200,report)
         if path == "/api/version":
-            return self.send_json(200, {"version": VERSION, "build": "seth-ios-v0.7.3", "update_channel":"GitHub via local updater"})
+            return self.send_json(200, {"version": VERSION, "build": "parallax-v0.7.3", "update_channel":"GitHub via local updater"})
         if path == "/api/overview":
             return self.send_json(200, live_overview())
         if path == "/api/telemetry":
@@ -874,7 +874,7 @@ class Handler(BaseHTTPRequestHandler):
         if path == "/api/diagnostics":
             return self.send_json(200, cached_reports()[1])
         if path == "/api/update":
-            return self.send_json(200, {'installed':VERSION,'deployment':load_json(Path.home()/'.local/share/seth-ios/updates/status.json'),
+            return self.send_json(200, {'installed':VERSION,'deployment':load_json(Path.home()/'.local/share/parallax/updates/status.json'),
                             'auto_update':'systemd timer (if installed)', 'app_shell':'service worker (on open)'})
         if path == '/api/snapshot':
             overview = live_overview()
@@ -1002,7 +1002,7 @@ def main(argv=None):
     global MONITOR, DEV_QUEUE, DEV_WORKER, NODE_REGISTRY, REPO
     ap = argparse.ArgumentParser(description=__doc__)
     ap.add_argument("--host", default="127.0.0.1", help="Default loopback-only; use an authenticated HTTPS reverse proxy for iPhone")
-    ap.add_argument("--port", type=int, default=8787)
+    ap.add_argument("--port", type=int, default=8791)
     ap.add_argument("--integration-status", action="store_true", help="Read-only local integration preflight")
     ap.add_argument("--configure-integration", action="store_true", help="Owner-only: save trusted host paths")
     ap.add_argument("--main-source",type=Path)
@@ -1025,7 +1025,7 @@ def main(argv=None):
     token = get_token()
     if args.host not in ("127.0.0.1", "localhost", "::1"):
         ap.error('The companion must bind to loopback; use private HTTPS reverse proxy for iPhone access')
-    state_dir = Path(os.environ.get('SETH_IOS_STATE_DIR','~/.local/share/seth-ios/state')).expanduser()
+    state_dir = Path(os.environ.get('PARALLAX_STATE_DIR',os.environ.get('SETH_IOS_STATE_DIR','~/.local/share/parallax/state'))).expanduser()
     MONITOR = Monitor(state_dir, monitor_sample, monitor_reports, monitor_events)
     MONITOR.start()
     DEV_QUEUE = MobileDevQueue(MONITOR)
@@ -1037,7 +1037,7 @@ def main(argv=None):
     with ThreadingHTTPServer((args.host, args.port), Handler) as httpd:
         httpd.auth_token = token
         print(f"Parallax v{VERSION}: http://{args.host}:{args.port}/", flush=True)
-        print("Pair locally with: cat ~/.config/seth-ios/token (never share it publicly)", flush=True)
+        print("Pair locally with: cat ~/.config/parallax/token (never share it publicly)", flush=True)
         try:
             httpd.serve_forever(poll_interval=0.5)
         finally:
