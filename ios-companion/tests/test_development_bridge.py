@@ -68,7 +68,7 @@ class QueueTests(unittest.TestCase):
 
     def test_real_host_side_source_inspection(self):
         result=server.process_mobile_dev_task('inspect_mobile_source')
-        self.assertEqual(result['evidence']['version'],'0.7.2')
+        self.assertEqual(result['evidence']['version'],'0.7.3')
         self.assertEqual(result['evidence']['integrity'],'verified')
         self.assertEqual(result['waypoint']['state'],'not_configured')
         text=json.dumps(result)
@@ -102,7 +102,7 @@ class SelfdevObservationTests(unittest.TestCase):
             fake=types.SimpleNamespace(create=mock.Mock(),show=mock.Mock(return_value={'roots':[str(server.ROOT.resolve())]}),register=mock.Mock(),note=mock.Mock(return_value=43),checkpoint=mock.Mock(return_value=42),read_checkpoint=mock.Mock(return_value={'knowledge':[43]}))
             with mock.patch.object(server,'REPO',repo), mock.patch.dict('sys.modules',{'topics':fake}),\
                  mock.patch.dict(os.environ,{'SETH_MOBILE_WAYPOINT_DB':str(repo/'notes.sqlite')}):
-                result=server.mobile_waypoint('inspect_mobile_source','a'*64,{'version':'0.7.2'})
+                result=server.mobile_waypoint('inspect_mobile_source','a'*64,{'version':'0.7.3'})
             self.assertEqual(result,{'state':'recorded','checkpoint':42,'knowledge':43})
             self.assertEqual(fake.note.call_args.args[2],'test')
             self.assertNotIn('secret',str(fake.note.call_args))
