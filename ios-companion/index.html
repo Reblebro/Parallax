@@ -1,0 +1,117 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#060916">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <meta name="apple-mobile-web-app-title" content="Seth">
+  <meta name="description" content="The private Naroth companion">
+  <link rel="manifest" href="/manifest.webmanifest">
+  <link rel="apple-touch-icon" href="/icon-192.png">
+  <link rel="icon" href="/icon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="/style.css">
+  <script src="/app.js" defer></script>
+  <title>Parallax</title>
+</head>
+<body>
+<div class="app-shell">
+  <header class="topbar">
+    <div class="branding"><div class="mark">S</div><div><div class="kicker">SETH / COMPANION</div><strong>Parallax <span class="subtle">α 0.6</span></strong></div></div>
+    <div class="connection" id="connection"><i class="status-light"></i><span id="connection-text">Unpaired</span></div>
+  </header>
+  <main>
+    <section id="view-home" class="view active" aria-label="Overview">
+      <div class="hero">
+        <div class="sky"><span class="planet p1"></span><span class="planet p2"></span><span class="orbit"></span></div>
+        <div class="eyebrow">YOUR PRIVATE INTELLIGENCE NETWORK</div>
+        <h1>Seth<span class="period">.</span> <em>Everywhere.</em></h1>
+        <p>One mind. Multiple devices. A live window into Naroth.</p>
+        <div class="hero-foot"><span class="live-pill" id="host-status">WAITING FOR CONNECTION</span><span class="small" id="last-sync">Not synchronized</span></div>
+      </div>
+      <div class="section-label"><span>COMPUTE TELEMETRY</span><span class="small">Host machine</span></div>
+      <div class="collector-banner"><div><b>BACKGROUND COLLECTOR</b><span id="collector-state">NOT CONNECTED</span></div><div><b>LINK LATENCY</b><span id="link-latency">--</span></div></div>
+      <div class="stat-grid">
+        <article class="stat"><div class="stat-label">CPU <span class="stat-glyph">◌</span></div><strong id="cpu-num">--<small>%</small></strong><div class="track"><div id="cpu-fill" class="fill purple"></div></div><div class="stat-meta">Processor activity</div><svg class="sparkline" viewBox="0 0 140 32" aria-label="Recent CPU usage trend" role="img"><polyline id="cpu-spark" points="" /></svg></article>
+        <article class="stat"><div class="stat-label">MEMORY <span class="stat-glyph">▤</span></div><strong id="ram-num">--<small>%</small></strong><div class="track"><div id="ram-fill" class="fill blue"></div></div><div class="stat-meta" id="ram-sub">Unavailable</div></article>
+        <article class="stat"><div class="stat-label">GPU <span class="stat-glyph">◇</span></div><strong id="gpu-num">--<small>%</small></strong><div class="track"><div id="gpu-fill" class="fill cyan"></div></div><div class="stat-meta" id="gpu-sub">Unavailable</div><svg class="sparkline" viewBox="0 0 140 32" aria-label="Recent GPU usage trend" role="img"><polyline id="gpu-spark" points="" /></svg></article>
+        <article class="stat"><div class="stat-label">BRIDGE UPTIME <span class="stat-glyph">↗</span></div><strong id="uptime-num">--<small>m</small></strong><div class="track"><div class="fill green" id="uptime-fill" style="width:0%"></div></div><div class="stat-meta">Since companion started</div></article>
+      </div>
+      <div class="section-label"><span>IPHONE XR / WEB APP</span><span class="small">Observed, not inferred</span></div>
+      <div class="collector-banner"><div><b>PHONE DIAGNOSTICS</b><span id="phone-state">OFF</span></div><div><b>LAST PHONE SAMPLE</b><span id="phone-age">--</span></div></div>
+      <div class="stat-grid phone-stat-grid">
+        <article class="stat"><div class="stat-label">LINK ROUND TRIP</div><strong id="phone-rtt">--<small>ms</small></strong><div class="stat-meta">Measured browser-to-host</div></article>
+        <article class="stat"><div class="stat-label">SCREEN / VIEWPORT</div><strong id="phone-viewport">--</strong><div class="stat-meta">Browser CSS pixels</div></article>
+      </div>
+      <div class="section-label"><span>INTELLIGENCE ENGINES</span><span class="small">Live availability</span></div>
+      <div class="engine-list"><div class="engine"><div class="engine-icon">N</div><div><b>Native Seth</b><small id="native-description">Waiting for pairing</small></div><span class="engine-state" id="native-state">UNKNOWN</span></div><div class="engine"><div class="engine-icon secondary">O</div><div><b>Ollama</b><small id="ollama-description">Optional, separately labeled</small></div><span class="engine-state" id="ollama-state">UNKNOWN</span></div></div>
+      <div class="telemetry-control"><label for="telemetry-hours">HISTORY WINDOW</label><select id="telemetry-hours"><option value="1">Past hour</option><option value="3">3 hours</option><option value="6">6 hours</option><option value="12">12 hours</option><option value="24">24 hours</option></select></div>
+      <div class="micro-note" id="sample-count">Naroth samples independently while running.</div>
+      <div class="hint" id="home-hint">Pair your phone in Settings to display real telemetry. No synthetic statistics are shown.</div>
+    </section>
+    <section id="view-chat" class="view" aria-label="Chat">
+      <div class="page-heading"><div class="eyebrow">DIRECT CHANNEL</div><h1>Talk to Seth<span class="period">.</span></h1><p>The native engine stays separate from the optional conversational engine.</p></div>
+      <div class="chat-toolbar"><label class="select-label" for="chat-mode">ENGINE</label><div class="toolbar-actions"><button type="button" id="export-chat" class="quiet-btn">Export</button><button type="button" id="clear-chat" class="quiet-btn">Clear</button></div></div>
+      <select id="chat-mode"><option value="native">Native Seth / experimental</option><option value="chat">Ollama / conversation</option><option value="explore">Ollama / explore</option><option value="challenge">Ollama / challenge</option></select>
+      <div class="chat-stage" id="chat-stage" role="log" aria-live="polite"><div class="chat-empty"><div class="chat-star">✳</div><b>The channel is quiet.</b><p>Connect to Naroth to begin. Replies identify the engine that generated them.</p></div></div>
+      <form id="chat-form" class="composer"><textarea id="chat-input" rows="1" placeholder="Message Seth…" maxlength="4096" aria-label="Message Seth"></textarea><button type="submit" id="chat-send" aria-label="Send message">➤</button></form>
+      <div class="composer-note" id="chat-note">Replies are proposals, not automatically executed commands.</div>
+    </section>
+    <section id="view-diag" class="view" aria-label="Diagnostics">
+      <div class="page-heading"><div class="eyebrow">SYSTEM OBSERVABILITY</div><h1>Diagnostics<span class="period">.</span></h1><p>Selected structured reports from Naroth. No raw logs or private paths.</p></div>
+      <div class="diag-card"><div class="diag-head"><span class="diag-icon">◇</span><strong>Source integrity & architecture</strong><span class="mini-pill" id="self-audit-status">NOT CHECKED</span></div><pre id="self-audit-details">Naroth can verify the deployed source and produce a machine-readable architectural checkpoint. This never executes candidate code.</pre><button type="button" class="wide-btn" id="run-self-audit">Inspect verified source</button></div>
+      <div class="diag-card"><div class="diag-head"><span class="diag-icon">↺</span><strong>Updater</strong><span class="mini-pill" id="update-status">UNKNOWN</span></div><pre id="updater-details">No data received</pre></div>
+      <div class="diag-card"><div class="diag-head"><span class="diag-icon">✓</span><strong>Verification</strong><span class="mini-pill" id="verification-status">UNKNOWN</span></div><pre id="verification-details">No data received</pre></div>
+      <div class="diag-card"><div class="diag-head"><span class="diag-icon">◈</span><strong>Activation</strong><span class="mini-pill" id="activation-status">UNKNOWN</span></div><pre id="activation-details">No data received</pre></div>
+      <div class="diag-card"><div class="diag-head"><span class="diag-icon">◉</span><strong>iPhone diagnostics</strong><span class="mini-pill" id="phone-diag-state">DISABLED</span></div><pre id="phone-local">Browser capabilities are shown locally. Sending them requires consent in Settings.</pre><pre id="phone-host">No phone observations received by Naroth yet.</pre><div class="hint">iOS does not expose other apps, system CPU/GPU load, battery health or unrestricted device control to this web app.</div></div>
+      <div class="section-label"><span>OBSERVED CHANGES</span><span class="small">Since bridge started</span></div>
+      <div class="event-list" id="event-list"><div class="empty-mini">No changes observed yet.</div></div>
+      <div class="hint">Report presence is not proof of a functioning live agent. Device statistics describe the computer hosting Seth, not the iPhone itself.</div>
+    </section>
+    <section id="view-projects" class="view" aria-label="Projects">
+      <div class="page-heading"><div class="eyebrow">DISTRIBUTED DEVELOPMENT</div><h1>Projects<span class="period">.</span></h1><p>Selected reports from Seth-Bridge. A report is evidence of a saved snapshot, not proof a project is currently running.</p></div>
+      <article class="dev-console" aria-labelledby="dev-heading">
+        <div class="dev-head"><div><div class="eyebrow">SETH.MAIN / VERIFIED EVIDENCE</div><h2 id="dev-heading">Development link</h2></div><span class="mini-pill" id="dev-link-state">UNPAIRED</span></div>
+        <p id="dev-scope">Read-only inspection and existing experimental receipts. Mobile requests do not execute code or authorize releases.</p>
+        <div class="dev-cells">
+          <div><span>MAIN CONTROLLER</span><strong id="dev-controller">Not connected</strong></div>
+          <div><span>LAST OBSERVATION</span><strong id="dev-observed">Unavailable</strong></div>
+          <div><span>WAYPOINT</span><strong id="dev-waypoint">Not configured</strong></div>
+          <div><span>ACTIVE REQUEST</span><strong id="dev-task-state">None</strong></div>
+          <div><span>DEVELOPMENT BACKEND</span><strong id="dev-backend">Unknown</strong></div>
+          <div><span>ACTIVITY / FRESHNESS</span><strong id="dev-phase">No verified activity</strong></div>
+          <div><span>CURRENT TARGET</span><strong id="dev-target">None</strong></div>
+        </div>
+        <div class="dev-actions"><button type="button" class="wide-btn" id="dev-inspect">Request source inspection</button><button type="button" class="quiet-btn" id="dev-observe">Read Seth development receipt</button><button type="button" class="quiet-btn" id="dev-review" hidden>Request development review</button><button type="button" class="quiet-btn" id="dev-cancel">Cancel queued request</button></div>
+        <p id="dev-feedback" class="form-feedback" role="status">Only authenticated, allowlisted requests are accepted.</p>
+        <div class="dev-last" id="dev-last">No verified development result received.</div>
+      </article>
+      <div class="project-grid">
+        <article class="project-card" id="project-anubis"><div class="project-top"><span class="project-glyph">A</span><div><strong>Anubis</strong><small>Emulator diagnostics</small></div><span class="mini-pill" id="anubis-health">UNKNOWN</span></div><p id="anubis-summary">Awaiting a report.</p><div class="project-detail" id="anubis-metrics"></div></article>
+        <article class="project-card" id="project-scale"><div class="project-top"><span class="project-glyph">!</span><div><strong>!Scale</strong><small>Repository and logs</small></div><span class="mini-pill" id="scale-health">UNKNOWN</span></div><p id="scale-summary">Awaiting a report.</p><div class="project-detail" id="scale-metrics"></div></article>
+        <article class="project-card" id="project-scale-build"><div class="project-top"><span class="project-glyph">B</span><div><strong>!Scale build</strong><small>Compiler report</small></div><span class="mini-pill" id="scale-build-health">UNKNOWN</span></div><p id="scale-build-summary">Awaiting a report.</p><div class="project-detail" id="scale-build-metrics"></div></article>
+        <article class="project-card" id="project-mailbox"><div class="project-top"><span class="project-glyph">↗</span><div><strong>Seth mailbox</strong><small>Structured report receipts</small></div><span class="mini-pill" id="mailbox-health">UNKNOWN</span></div><p id="mailbox-summary">Awaiting a receipt.</p><div class="project-detail" id="mailbox-metrics"></div></article>
+      </div>
+      <div class="hint">Reports older than two hours are marked stale. Neither freshness nor a receipt proves live inference, an active build, or a successful deployment.</div>
+    </section>
+    <section id="view-settings" class="view" aria-label="Settings">
+      <div class="page-heading"><div class="eyebrow">PRIVATE ACCESS</div><h1>Connection<span class="period">.</span></h1><p>A private bridge to your home system.</p></div>
+      <div class="diag-card"><div class="setting-row"><div><b>Pairing token</b><p>Copy the private token printed by Parallax's server into this field.</p></div><span class="small" id="pair-state">Not paired</span></div><form id="pair-form" class="pair-form"><input id="pair-token" type="password" autocapitalize="off" autocomplete="off" spellcheck="false" placeholder="Paste pairing token" aria-label="Pairing token"><button type="submit">Pair device</button></form><p class="form-feedback" id="pair-feedback" role="status"></p><button type="button" id="unpair" class="quiet-btn">Forget this device's token</button></div>
+      <div class="diag-card"><div class="setting-row"><div><b>Automatic updates</b><p>The iPhone refreshes its app shell when online; Naroth independently checks GitHub on a user-installed systemd timer.</p></div><span class="mini-pill" id="update-mode">CHECKING</span></div><p class="deployment-meta">Host version: <b id="host-version">--</b> · Deployment: <b id="deployment-state">UNKNOWN</b></p><button type="button" id="check-updates" class="wide-btn">Check for interface update</button><p class="form-feedback" id="update-feedback" role="status">Offline support requires HTTPS or localhost.</p></div>
+      <div class="diag-card"><div class="setting-row"><div><b>Phone diagnostics sharing</b><p>Off until you enable it. While the app is visible and paired, send bounded screen, connection, storage estimate, update and performance readings every 5 seconds. No identifiers, location, messages, media, raw motion, or other apps' data.</p></div><span class="mini-pill">OPT-IN</span></div><label class="consent-toggle"><input type="checkbox" id="phone-optin"> Share phone diagnostics with Naroth</label><p class="form-feedback" id="phone-feedback" role="status">No phone diagnostics are being uploaded.</p><button type="button" class="wide-btn" id="motion-test">Run 10s motion sensor test (asks permission)</button><button type="button" class="quiet-btn erase-phone" id="clear-phone">Erase phone diagnostics on Naroth</button></div>
+      <div class="diag-card"><div class="setting-row"><div><b>Conversation storage</b><p>Separate chat histories and unsent drafts stay on this device across interface updates. Export or clear each conversation in Chat.</p></div><span class="mini-pill">ON DEVICE</span></div></div>
+      <div class="diag-card"><div class="setting-row"><div><b>Privacy boundary</b><p>No cloud relay, shell execution, or third-party scripts. Network exposure and HTTPS must be configured separately.</p></div><span class="mini-pill">LOCAL FIRST</span></div></div>
+      <div class="build-version">SETH.IOS / BUILD 0.7.2 / EXPERIMENTAL</div>
+    </section>
+  </main>
+  <nav class="tabbar" aria-label="Main navigation">
+    <button type="button" data-tab="home" class="selected" aria-label="Overview"><span class="tab-icon">◫</span><span>Overview</span></button>
+    <button type="button" data-tab="chat" aria-label="Chat"><span class="tab-icon">▤</span><span>Chat</span></button>
+    <button type="button" data-tab="projects" aria-label="Projects"><span class="tab-icon">◈</span><span>Projects</span></button>
+    <button type="button" data-tab="diag" aria-label="Diagnostics"><span class="tab-icon">⌁</span><span>Logs</span></button>
+    <button type="button" data-tab="settings" aria-label="Settings"><span class="tab-icon">⚙</span><span>Settings</span></button>
+  </nav>
+</div>
+</body>
+</html>
