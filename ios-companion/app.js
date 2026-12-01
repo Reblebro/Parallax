@@ -555,6 +555,7 @@ ${date}
 ${source}`;
   }
   async function refreshDevelopment(force=false) {
+    if(currentTab==='projects')refreshNode();
     if(!token || document.visibilityState==='hidden' || (currentTab!=='projects' && !force))return;
     if(devInFlight || (!force && Date.now()-devLastPoll<10000))return;
     devInFlight=true;const epoch=identityEpoch;
@@ -582,11 +583,18 @@ ${source}`;
         `Controller: ${(integration.controller||'unconfigured').replaceAll('_',' ')} · `+
         'Only verified observations; no phone-triggered execution.';
       let pending=devPending();
-      let active=pending ? result.tasks?.find(t=>t.request_id===pending.id) : result.tasks?.[0];
+      if(pending?.node_id && pending.node_id!==nodeId){
+        safeRemove(DEV_PENDING_KEY);
+        $('dev-feedback').textContent='Previous node identity changed. No request was replayed.';
+        pending=null;
+      }
+      let active=pending ? result.tasks?.find(t=>t.request_id===pending.id && (!pending.node_id||t.node_id===pending.node_id))
+                        : result.tasks?.find(t=>!t.node_id || t.node_id===nodeId);
       // If the response to an explicit request was lost, recover with the same
       // ID, never create a second task or replay arbitrary chat content.
       if(pending && !active && navigator.onLine) {
-        const recovered=await api('/api/dev/task',{method:'POST',body:JSON.stringify({request_id:pending.id,kind:pending.kind})});
+        const details={method:'POST',body:JSON.stringify({request_id:pending.id,kind:pending.kind})};
+        const recovered=pending.node_id ? await nodeApi('/api/node/task',details) : await api('/api/dev/task',details);
         if(epoch!==identityEpoch || !token)return;
         active=recovered;
       }
@@ -604,16 +612,22 @@ ${source}`;
   }
   async function requestDevelopment(kind) {
     if(!token){$('dev-feedback').textContent='Pair with Naroth before submitting a request.';return;}
+    if(kind!=='request_development_review' && !nodeToken){
+      $('dev-feedback').textContent='Enroll a scoped Parallax node above before requesting an observation.';return;
+    }
     if(devPending()){$('dev-feedback').textContent='An earlier request is unresolved; checking the receipt first.';refreshDevelopment(true);return;}
     if(!globalThis.crypto?.getRandomValues){$('dev-feedback').textContent='Secure request IDs require HTTPS.';return;}
     const bytes=new Uint8Array(16);crypto.getRandomValues(bytes);
     const id=Array.from(bytes,b=>b.toString(16).padStart(2,'0')).join('');
-    safeSet(DEV_PENDING_KEY,JSON.stringify({id,kind,at:Date.now()}));
+    safeSet(DEV_PENDING_KEY,JSON.stringify({id,kind,at:Date.now(),
+      ...(kind==='request_development_review'?{}:{node_id:nodeId})}));
     $('dev-task-state').textContent='Delivery unconfirmed';
     $('dev-feedback').textContent='Request stored locally. Contacting the host…';
     const epoch=identityEpoch;
     try {
-      const response=await api('/api/dev/task',{method:'POST',body:JSON.stringify({request_id:id,kind})});
+      const opts={method:'POST',body:JSON.stringify({request_id:id,kind})};
+      const response=kind==='request_development_review' ? await api('/api/dev/task',opts)
+                                                        : await nodeApi('/api/node/task',opts);
       if(epoch!==identityEpoch || !token)return;
       $('dev-feedback').textContent=response.state==='queued'?'Host acknowledged the request.':'Host response: '+response.state;
     } catch {if(epoch===identityEpoch)$('dev-feedback').textContent='Delivery unconfirmed. Reconnection will retry this same request ID, not duplicate it.';}
@@ -625,7 +639,10 @@ ${source}`;
   $('dev-cancel').addEventListener('click',async()=>{
     const entry=devPending();if(!entry){$('dev-feedback').textContent='No pending request to cancel.';return;}
     try {
-      const result=await api('/api/dev/cancel',{method:'POST',body:JSON.stringify({request_id:entry.id})});
+      if(entry.node_id && entry.node_id!==nodeId)throw new Error('node identity changed');
+      const opts={method:'POST',body:JSON.stringify({request_id:entry.id})};
+      const result=entry.node_id ? await nodeApi('/api/node/cancel',opts)
+                                 : await api('/api/dev/cancel',opts);
       if(result.state==='cancelled'){safeRemove(DEV_PENDING_KEY);$('dev-feedback').textContent='Queued request cancelled.';}
       else $('dev-feedback').textContent=`Host reports ${result.state}; an active or finished request cannot be cancelled retroactively.`;
     } catch {$('dev-feedback').textContent='Cancellation unconfirmed. The host may still process the request.';}
@@ -634,7 +651,7 @@ ${source}`;
   function tab(name) {
     if (!['home','chat','projects','diag','settings'].includes(name)) name='home';
     currentTab=name;safeSet(TAB_KEY,name);schedulePoll();
-    if(name==='projects')refreshDevelopment(true);
+    if(name==='projects'){refreshNode(true);refreshDevelopment(true);}
     for(const t of ['home','chat','projects','diag','settings']) $('view-'+t).classList.toggle('active',t===name);
     document.querySelectorAll('[data-tab]').forEach(button=>button.classList.toggle('selected',button.dataset.tab===name));
   }
