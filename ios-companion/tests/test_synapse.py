@@ -4,6 +4,7 @@ These tests use disposable loopback HTTP and SQLite state, never owner Naroth,
 live model inference, an operating service, or production credentials.
 """
 import http.client
+from concurrent.futures import ThreadPoolExecutor
 import json
 import os
 from pathlib import Path
@@ -82,6 +83,28 @@ class SynapseRegistryTests(unittest.TestCase):
         status.unlink()
         status.symlink_to("/etc/passwd")
         self.assertEqual(synapse.supervisor_observation(state,now=now)["state"],"unavailable")
+
+    def test_concurrent_same_node_request_is_exactly_once(self):
+        queue=monitor.MobileDevQueue(self.mon)
+        node=self.registry.issue("Race",["status:read","task:observe"])
+        rid=secrets.token_hex(16)
+        def submit(_):
+            return queue.submit(rid,"observe_self_development",node_id=node["node_id"])
+        with ThreadPoolExecutor(max_workers=6) as pool:
+            receipts=list(pool.map(submit,range(6)))
+        self.assertEqual(sum(1 for r in receipts if not r["duplicate"]),1)
+        self.assertEqual(sum(1 for r in receipts if r["duplicate"]),5)
+        self.assertEqual(len(queue.list_recent()),1)
+
+    def test_other_node_cannot_cancel_or_read_receipt(self):
+        queue=monitor.MobileDevQueue(self.mon)
+        owner=self.registry.issue("Owner",["status:read","task:observe"])
+        stranger=self.registry.issue("Stranger",["status:read","task:observe"])
+        rid=secrets.token_hex(16)
+        queue.submit(rid,"observe_self_development",node_id=owner["node_id"])
+        self.assertIsNone(queue.cancel(rid,node_id=stranger["node_id"]))
+        self.assertEqual(queue.read(rid,node_id=owner["node_id"])["state"],"queued")
+        self.assertEqual(queue.cancel(rid,node_id=owner["node_id"])["state"],"cancelled")
 
     def test_node_owned_queue_receipts(self):
         queue=monitor.MobileDevQueue(self.mon)
@@ -194,6 +217,18 @@ class SynapseHttpTests(unittest.TestCase):
         status,_=self.request("GET","/api/node/task?id="+rid,token=first["token"])
         self.assertEqual(status,401)
         self.assertFalse(self.registry.active(first["node_id"]))
+
+    def test_node_only_cancel_its_own_queue_receipt(self):
+        first=self.enroll()
+        second=self.enroll()
+        rid=secrets.token_hex(16)
+        body={"request_id":rid,"kind":"observe_self_development"}
+        self.assertEqual(self.request("POST","/api/node/task",body,first["token"])[0],202)
+        status,_=self.request("POST","/api/node/cancel",{"request_id":rid},second["token"])
+        self.assertEqual(status,404)
+        status,receipt=self.request("POST","/api/node/cancel",{"request_id":rid},first["token"])
+        self.assertEqual(status,200)
+        self.assertEqual(receipt["state"],"cancelled")
 
     def test_review_does_not_auto_approve_or_execute(self):
         status,response=self.request("POST","/api/node/enroll",
