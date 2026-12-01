@@ -12,17 +12,17 @@ APP = ROOT / "ios-companion"
 
 class ParallaxMigrationTests(unittest.TestCase):
     def test_pwa_shell_is_present(self):
-        for name in ("index.html", "app.js", "style.css", "sw.js", "manifest.json"):
+        for name in ("index.html", "app.js", "style.css", "sw.js", "manifest.webmanifest", "server.py", "monitor.py", "synapse.py", "updater.py", "update-manifest.json"):
             with self.subTest(name=name):
                 self.assertTrue((APP / name).is_file(), f"Missing PWA asset: {name}")
 
     def test_manifest_is_json_and_rebranded(self):
-        info = json.loads((APP / "manifest.json").read_text(encoding="utf-8"))
+        info = json.loads((APP / "manifest.webmanifest").read_text(encoding="utf-8"))
         labels = (info.get("name", "") + " " + info.get("short_name", "")).lower()
         self.assertIn("parallax", labels)
 
     def test_backend_and_updater_have_valid_syntax(self):
-        for name in ("server.py", "updater.py"):
+        for name in ("server.py", "monitor.py", "synapse.py", "updater.py"):
             with self.subTest(name=name):
                 source = (APP / name).read_text(encoding="utf-8")
                 compile(source, str(APP / name), "exec")

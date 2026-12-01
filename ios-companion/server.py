@@ -20,11 +20,12 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from mimetypes import guess_type
 from urllib.parse import urlsplit, parse_qs
 from monitor import Monitor, MobileDevQueue, validate_phone
+from synapse import NodeRegistry, handshake as node_handshake, supervisor_observation
 
 ROOT = Path(__file__).resolve().parent
 def detect_repo():
     """Locate installed Seth without taking a path from an untrusted request."""
-    explicit = os.environ.get("SETH_IOS_REPO")
+    explicit = os.environ.get("PARALLAX_NAROTH_REPO") or os.environ.get("SETH_IOS_REPO")
     if explicit:
         return Path(explicit).expanduser().resolve()
     for directory in (Path.home() / "Naroth", ROOT.parent, Path.home() / "Seth-Code", Path.home() / "Seth"):
@@ -34,7 +35,7 @@ def detect_repo():
 
 
 REPO = detect_repo()
-REPORT_DIR = Path(os.environ.get("SETH_IOS_REPORT_DIR", "~/Dropbox/Seth-Bridge")).expanduser()
+REPORT_DIR = Path(os.environ.get("PARALLAX_REPORT_DIR",os.environ.get("SETH_IOS_REPORT_DIR", "~/Dropbox/Seth-Bridge"))).expanduser()
 PROJECT_FILES = {"anubis": "anubis.json", "scale": "scale.json", "scale-build": "scale-build.json"}
 PROJECT_FORMATS = {"anubis": "seth-report-bridge-v1", "scale": "seth-report-bridge-v1", "scale-build": "seth-build-report-v1"}
 PROJECT_FIELDS = ("lines", "bytes", "matched_lines", "recognized_lines", "low_address_faults", "native_frame_count", "omitted_events", "reported_exit_code")
@@ -46,10 +47,11 @@ EVENT_FINGERPRINTS = {}
 EVENT_SEQUENCE = 0
 MAX_BODY = 16 * 1024
 STARTED = time.monotonic()
-VERSION = "0.7.2"
+VERSION = "0.7.3"
 MONITOR = None
 DEV_QUEUE = None
 DEV_WORKER = None
+NODE_REGISTRY = None
 STATUS_CACHE_LOCK = threading.Lock()
 STATUS_CACHE = {"at": 0, "value": None}
 REPORT_CACHE_LOCK = threading.Lock()
@@ -65,14 +67,14 @@ CHAT_LOCK = threading.Lock()
 
 
 def token_file():
-    return Path(os.environ.get("SETH_IOS_TOKEN_FILE", "~/.config/seth-ios/token")).expanduser()
+    return Path(os.environ.get("PARALLAX_TOKEN_FILE",os.environ.get("SETH_IOS_TOKEN_FILE", "~/.config/parallax/token"))).expanduser()
 
 
 def get_token():
-    env = os.environ.get("SETH_IOS_TOKEN")
+    env = os.environ.get("PARALLAX_TOKEN") or os.environ.get("SETH_IOS_TOKEN")
     if env:
         if len(env) < 24:
-            raise ValueError("SETH_IOS_TOKEN must contain at least 24 characters")
+            raise ValueError("Parallax pairing token must contain at least 24 characters")
         return env
     path = token_file()
     path.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
@@ -455,8 +457,8 @@ def respond_chat(req):
 # integration settings live outside versioned release folders and survive rollback.
 INTEGRATION_FORMAT = 'seth-mobile-integration-v1'
 INTEGRATION_KEYS = {'format','main_repo','selfdev_state','waypoint_db','review_requests_enabled'}
-INTEGRATION_FILE = Path(os.environ.get('SETH_IOS_INTEGRATION_FILE',
-                           '~/.config/seth-ios/integration.json')).expanduser()
+INTEGRATION_FILE = Path(os.environ.get('PARALLAX_INTEGRATION_FILE',os.environ.get('SETH_IOS_INTEGRATION_FILE',
+                           '~/.config/parallax/integration.json'))).expanduser()
 
 def integration_config():
     if not INTEGRATION_FILE.exists() and not INTEGRATION_FILE.is_symlink():
@@ -720,6 +722,10 @@ def run_dev_worker(queue,stop):
             if item is None:
                 stop.wait(1.0);continue
             try:
+                # Check revocation again at dispatch, not merely at HTTP submission.
+                if item.get('node_id') and (NODE_REGISTRY is None or not NODE_REGISTRY.active(item['node_id'])):
+                    queue.finish(item['request_id'],'failed',{'reason':'origin_node_revoked_or_expired'})
+                    continue
                 result=process_mobile_dev_task(item['kind'])
                 queue.finish(item['request_id'],'awaiting_authorization' if item['kind']=='request_development_review' else 'completed',result)
             except (OSError,ValueError,TypeError,RuntimeError,ImportError,SyntaxError):
@@ -742,7 +748,7 @@ def development_snapshot():
 
 class Handler(BaseHTTPRequestHandler):
     protocol_version = "HTTP/1.1"
-    server_version = "Seth-iOS/0.7.2"
+    server_version = "Seth-iOS/0.7.3"
 
     def log_message(self, fmt, *args):
         # Never print authorization tokens, URL query strings or message contents.
@@ -799,6 +805,28 @@ class Handler(BaseHTTPRequestHandler):
             mime = "application/manifest+json" if path.endswith("webmanifest") else guess_type(file.name)[0] or "application/octet-stream"
             cache = "no-store" if path in ("/", "/index.html", "/sw.js", "/app.js", "/style.css") else "public, max-age=86400"
             return self.send_bytes(200, body, mime, cache)
+        if path in ("/api/node/handshake","/api/node/task"):
+            if NODE_REGISTRY is None:return self.send_json(503,{'error':'node_registry_unavailable'})
+            try:subject=NODE_REGISTRY.authenticate(self.headers.get("Authorization",""))
+            except (OSError,sqlite3.Error):
+                return self.send_json(503,{'error':'node_registry_unavailable'})
+            if subject is None:return self.send_json(401,{'error':'node_credential_required'})
+            if path=="/api/node/handshake":
+                try:
+                    integration=integration_preflight()
+                    status=supervisor_observation(operator_paths()['state'])
+                    return self.send_json(200,node_handshake(subject,integration,status,VERSION,DEV_QUEUE is not None))
+                except (OSError,sqlite3.Error):
+                    return self.send_json(503,{'error':'controller_status_unavailable'})
+            query=parse_qs(parsed.query)
+            if set(query)!={'id'} or len(query['id'])!=1:
+                return self.send_json(400,{'error':'invalid_request_id'})
+            if DEV_QUEUE is None:return self.send_json(503,{'error':'task_queue_unavailable'})
+            try:receipt=DEV_QUEUE.read(query['id'][0],node_id=subject['node_id'])
+            except ValueError:return self.send_json(400,{'error':'invalid_request_id'})
+            except (OSError,sqlite3.Error):
+                return self.send_json(503,{'error':'task_queue_unavailable'})
+            return self.send_json(200,receipt) if receipt else self.send_json(404,{'error':'receipt_not_found'})
         if path not in ("/api/overview", "/api/diagnostics", "/api/version", "/api/projects", "/api/events", "/api/telemetry", "/api/snapshot", "/api/update", "/api/phone", "/api/readiness", "/api/self-audit", "/api/dev/status", "/api/dev/task"):
             return self.send_json(404, {"error": "not found"})
         if not self.authorized():
@@ -830,7 +858,7 @@ class Handler(BaseHTTPRequestHandler):
                                            'version':VERSION,'integrity':'failed'})
             return self.send_json(200,report)
         if path == "/api/version":
-            return self.send_json(200, {"version": VERSION, "build": "seth-ios-v0.7.2", "update_channel":"GitHub via local updater"})
+            return self.send_json(200, {"version": VERSION, "build": "parallax-v0.7.3", "update_channel":"GitHub via local updater"})
         if path == "/api/overview":
             return self.send_json(200, live_overview())
         if path == "/api/telemetry":
@@ -846,7 +874,7 @@ class Handler(BaseHTTPRequestHandler):
         if path == "/api/diagnostics":
             return self.send_json(200, cached_reports()[1])
         if path == "/api/update":
-            return self.send_json(200, {'installed':VERSION,'deployment':load_json(Path.home()/'.local/share/seth-ios/updates/status.json'),
+            return self.send_json(200, {'installed':VERSION,'deployment':load_json(Path.home()/'.local/share/parallax/updates/status.json'),
                             'auto_update':'systemd timer (if installed)', 'app_shell':'service worker (on open)'})
         if path == '/api/snapshot':
             overview = live_overview()
@@ -869,9 +897,13 @@ class Handler(BaseHTTPRequestHandler):
 
     def do_POST(self):
         path = urlsplit(self.path).path
-        if path not in ("/api/chat", "/api/client-event", "/api/phone-sample", "/api/phone-clear", "/api/phone-consent", "/api/dev/task", "/api/dev/cancel"):
+        if path not in ("/api/chat", "/api/client-event", "/api/phone-sample", "/api/phone-clear", "/api/phone-consent", "/api/dev/task", "/api/dev/cancel", "/api/node/enroll", "/api/node/revoke", "/api/node/task", "/api/node/cancel"):
             return self.send_json(404, {"error": "not found"})
-        if not self.authorized() or not self.safe_origin():
+        if not self.safe_origin():
+            return self.send_json(403,{"error":"origin_not_authorized"})
+        if path in ("/api/node/task","/api/node/cancel"):
+            if NODE_REGISTRY is None:return self.send_json(503,{'error':'node_registry_unavailable'})
+        elif not self.authorized():
             return self.send_json(403, {"error": "not authorized"})
         if self.headers.get("Content-Type", "").split(";")[0].strip().lower() != "application/json":
             return self.send_json(415, {"error": "expected JSON"})
@@ -880,6 +912,45 @@ class Handler(BaseHTTPRequestHandler):
             if not 0 < n <= MAX_BODY:
                 return self.send_json(413, {"error": "request too large"})
             req = json.loads(self.rfile.read(n))
+            if path == "/api/node/enroll":
+                if NODE_REGISTRY is None:return self.send_json(503,{'error':'node_registry_unavailable'})
+                if n>512 or type(req) is not dict or set(req)!={'label','scopes'}:
+                    raise ValueError('invalid enrollment')
+                try:issued=NODE_REGISTRY.issue(req['label'],req['scopes'],
+                                               review_allowed=integration_preflight()['review_requests'])
+                except PermissionError:return self.send_json(403,{'error':'review_enrollment_disabled'})
+                except OverflowError:return self.send_json(429,{'error':'node_limit_reached'})
+                return self.send_json(201,issued)
+            if path == "/api/node/revoke":
+                if NODE_REGISTRY is None:return self.send_json(503,{'error':'node_registry_unavailable'})
+                if n>256 or type(req) is not dict or set(req)!={'node_id'}:
+                    raise ValueError('invalid revocation')
+                return self.send_json(200,{'revoked':NODE_REGISTRY.revoke(req['node_id'])})
+            if path == "/api/node/cancel":
+                if n>256 or type(req) is not dict or set(req)!={'request_id'}:
+                    raise ValueError('invalid node cancellation')
+                bearer=self.headers.get('Authorization','')
+                subject=NODE_REGISTRY.authenticate(bearer,required='task:observe')
+                if subject is None:subject=NODE_REGISTRY.authenticate(bearer,required='task:review')
+                if subject is None:return self.send_json(403,{'error':'node_scope_or_credential_denied'})
+                if DEV_QUEUE is None:return self.send_json(503,{'error':'task_queue_unavailable'})
+                result=DEV_QUEUE.cancel(req['request_id'],node_id=subject['node_id'])
+                return self.send_json(200,result) if result else self.send_json(404,{'error':'receipt_not_found'})
+            if path == "/api/node/task":
+                if n>512 or type(req) is not dict or set(req)!={'request_id','kind'}:
+                    raise ValueError('invalid node task')
+                kind=req['kind']
+                if kind not in ('inspect_mobile_source','observe_self_development','request_development_review'):
+                    raise ValueError('unsupported node task')
+                scope='task:review' if kind=='request_development_review' else 'task:observe'
+                subject=NODE_REGISTRY.authenticate(self.headers.get('Authorization',''),required=scope)
+                if subject is None:return self.send_json(403,{'error':'node_scope_or_credential_denied'})
+                if kind=='request_development_review' and not integration_preflight()['review_requests']:
+                    return self.send_json(403,{'error':'host_review_requests_disabled'})
+                if DEV_QUEUE is None:return self.send_json(503,{'error':'task_queue_unavailable'})
+                try:result=DEV_QUEUE.submit(req['request_id'],kind,node_id=subject['node_id'])
+                except OverflowError:return self.send_json(429,{'error':'task_queue_full'})
+                return self.send_json(202,result)
             if path == "/api/dev/task":
                 if type(req) is not dict or set(req)!={'request_id','kind'}:
                     raise ValueError('invalid task payload')
@@ -928,10 +999,10 @@ class Handler(BaseHTTPRequestHandler):
 
 
 def main(argv=None):
-    global MONITOR, DEV_QUEUE, DEV_WORKER, REPO
+    global MONITOR, DEV_QUEUE, DEV_WORKER, NODE_REGISTRY, REPO
     ap = argparse.ArgumentParser(description=__doc__)
     ap.add_argument("--host", default="127.0.0.1", help="Default loopback-only; use an authenticated HTTPS reverse proxy for iPhone")
-    ap.add_argument("--port", type=int, default=8787)
+    ap.add_argument("--port", type=int, default=8791)
     ap.add_argument("--integration-status", action="store_true", help="Read-only local integration preflight")
     ap.add_argument("--configure-integration", action="store_true", help="Owner-only: save trusted host paths")
     ap.add_argument("--main-source",type=Path)
@@ -954,18 +1025,19 @@ def main(argv=None):
     token = get_token()
     if args.host not in ("127.0.0.1", "localhost", "::1"):
         ap.error('The companion must bind to loopback; use private HTTPS reverse proxy for iPhone access')
-    state_dir = Path(os.environ.get('SETH_IOS_STATE_DIR','~/.local/share/seth-ios/state')).expanduser()
+    state_dir = Path(os.environ.get('PARALLAX_STATE_DIR',os.environ.get('SETH_IOS_STATE_DIR','~/.local/share/parallax/state'))).expanduser()
     MONITOR = Monitor(state_dir, monitor_sample, monitor_reports, monitor_events)
     MONITOR.start()
     DEV_QUEUE = MobileDevQueue(MONITOR)
+    NODE_REGISTRY = NodeRegistry(MONITOR)
     DEV_WORKER = threading.Event()
     dev_thread = threading.Thread(target=run_dev_worker,args=(DEV_QUEUE,DEV_WORKER),
                                   daemon=True,name='seth-mobile-observer')
     dev_thread.start()
     with ThreadingHTTPServer((args.host, args.port), Handler) as httpd:
         httpd.auth_token = token
-        print(f"Seth.iOS v{VERSION}: http://{args.host}:{args.port}/", flush=True)
-        print("Pair locally with: cat ~/.config/seth-ios/token (never share it publicly)", flush=True)
+        print(f"Parallax v{VERSION}: http://{args.host}:{args.port}/", flush=True)
+        print("Pair locally with: cat ~/.config/parallax/token (never share it publicly)", flush=True)
         try:
             httpd.serve_forever(poll_interval=0.5)
         finally:

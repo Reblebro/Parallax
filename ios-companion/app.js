@@ -1,14 +1,19 @@
 (() => {
   'use strict';
   const $ = id => document.getElementById(id);
-  const APP_VERSION = '0.7.2';
+  const APP_VERSION = '0.7.3';
   const MODES = ['native', 'chat', 'explore', 'challenge'];
   const HISTORY_KEY = 'seth-ios-conversations-v2';
   const TOKEN_KEY = 'seth-ios-token';
   const MODE_KEY = 'seth-ios-selected-mode-v2';
   const TAB_KEY = 'seth-ios-selected-tab-v2';
   const PHONE_DIAG_KEY = 'seth-ios-phone-diagnostics-optin-v1';
-  const DEV_PENDING_KEY = 'seth-mobile-pending-observation-v1';
+  const DEV_PENDING_KEY = 'parallax-synapse-pending-v1';
+  const NODE_TOKEN_KEY = 'parallax-synapse-token-v1';
+  const NODE_ID_KEY = 'parallax-synapse-id-v1';
+  let nodeToken = safeGet(NODE_TOKEN_KEY) || '';
+  let nodeId = safeGet(NODE_ID_KEY) || '';
+  let nodeLastProbe = 0;
   const PHONE_SECONDS = 5000;
   const MAX_ENTRIES = 48;
   const MAX_SAVED_BYTES = 85000;
@@ -41,7 +46,7 @@
   let lastPhone = null;
   let sampleFrameInProgress = false;
   let lastFpsAt = 0;
-  const friendlyMode = mode => mode === 'native' ? 'Native Seth' : `Ollama / ${mode}`;
+  const friendlyMode = mode => mode === 'native' ? 'Native Naroth' : `Ollama / ${mode}`;
 
   function safeGet(key) { try { return localStorage.getItem(key); } catch { return null; } }
   function safeSet(key, value) { try { localStorage.setItem(key, value); return true; } catch { return false; } }
@@ -434,6 +439,95 @@
 
   // The server owns task state. This device keeps only a single explicit,
   // bounded request ID so an interrupted delivery can safely be retried.
+  // Node-scoped protocol. Never reuse a node token for chat or owner approvals.
+  async function nodeApi(path, options={}) {
+    const credential=nodeToken;
+    if(!credential)throw new Error('node_not_enrolled');
+    const controller=new AbortController();
+    const timeout=setTimeout(()=>controller.abort(),7000);
+    try {
+      const response=await fetch(path,{
+        method:options.method||'GET',
+        body:options.body,
+        headers:{Authorization:'Bearer '+credential,
+                 ...(options.body?{'Content-Type':'application/json'}:{})},
+        credentials:'same-origin',cache:'no-store',signal:controller.signal
+      });
+      const data=await response.json();
+      if(!response.ok)throw new Error(data?.error||'node_http_'+response.status);
+      return data;
+    } finally {clearTimeout(timeout);}
+  }
+  function resetNodePanel(status='NOT ENROLLED') {
+    $('synapse-link-state').textContent=status;
+    $('synapse-node-id').textContent=nodeId?nodeId.slice(0,12)+'…':'Not enrolled';
+    $('synapse-protocol').textContent='Unavailable';
+    $('synapse-source').textContent='Not verified';
+    $('synapse-controller').textContent='No live observation';
+    $('synapse-scope').textContent='None';
+    $('synapse-expiry').textContent='Not verified';
+  }
+  async function refreshNode(force=false) {
+    if(!nodeToken){resetNodePanel();return;}
+    if(document.visibilityState==='hidden')return;
+    if(!force && Date.now()-nodeLastProbe<8000)return;
+    const epoch=identityEpoch,credential=nodeToken;
+    try {
+      const result=await nodeApi('/api/node/handshake');
+      if(epoch!==identityEpoch || credential!==nodeToken)return;
+      if(result.format!=='parallax-naroth-node-v1'||result.protocol_version!==1)
+        throw new Error('unsupported_protocol');
+      nodeLastProbe=Date.now();
+      $('synapse-link-state').textContent='AUTHENTICATED';
+      $('synapse-node-id').textContent=result.node.node_id.slice(0,12)+'…';
+      $('synapse-protocol').textContent='Bridge verified · v'+result.protocol_version;
+      $('synapse-source').textContent=(result.naroth?.state||'unknown').replaceAll('_',' ');
+      const sup=result.naroth?.supervisor||{};
+      $('synapse-controller').textContent=sup.state==='recent_heartbeat'
+        ? (sup.controller_running?'Recent bounded session':'Recent '+(sup.phase||'supervisor')+' status')
+        : sup.state==='stale'?'STALE · not live'
+        : (sup.state||'not configured').replaceAll('_',' ');
+      $('synapse-scope').textContent=(result.node.scopes||[]).join(', ')||'None';
+      $('synapse-expiry').textContent=result.node.expires_at
+        ? new Date(result.node.expires_at*1000).toLocaleString():'Unknown';
+      $('synapse-feedback').textContent='Authenticated bridge. Development execution: disabled. Owner controls production releases.';
+    } catch(e) {
+      if(epoch!==identityEpoch || credential!==nodeToken)return;
+      resetNodePanel(navigator.onLine?'UNVERIFIED':'OFFLINE');
+      $('synapse-feedback').textContent='No authenticated node observation. '+(e.message==='node_credential_required'?'Credential expired or revoked.':'Bridge unavailable or protocol incompatible.');
+    }
+  }
+  $('synapse-enroll').addEventListener('click',async()=>{
+    if(!token){$('synapse-feedback').textContent='Pair with the owner host before enrolling this browser.';return;}
+    if(nodeToken){$('synapse-feedback').textContent='This browser already has a node identity. Revoke it before replacing.';return;}
+    const epoch=identityEpoch;
+    $('synapse-feedback').textContent='Requesting a scoped, expiring node identity…';
+    try {
+      const result=await api('/api/node/enroll',{method:'POST',body:JSON.stringify({
+        label:'Parallax browser',scopes:['status:read','task:observe']})});
+      if(epoch!==identityEpoch||!token)return;
+      if(result.format!=='parallax-naroth-node-v1' ||
+         !/^[0-9a-f]{32}$/.test(result.node_id) || !/^px1_[\w-]{36,}$/.test(result.token))
+        throw new Error('invalid_enrollment_response');
+      nodeToken=result.token;nodeId=result.node_id;
+      safeSet(NODE_TOKEN_KEY,nodeToken);safeSet(NODE_ID_KEY,nodeId);
+      $('synapse-feedback').textContent='Node enrolled. Confirming live protocol handshake…';
+      refreshNode(true);
+    } catch {if(epoch===identityEpoch)$('synapse-feedback').textContent='Enrollment failed. No new local node identity accepted.';}
+  });
+  $('synapse-refresh').addEventListener('click',()=>refreshNode(true));
+  $('synapse-revoke').addEventListener('click',async()=>{
+    if(!token||!nodeId){$('synapse-feedback').textContent='No paired owner host or registered node to revoke.';return;}
+    const epoch=identityEpoch,revokedId=nodeId;
+    try {
+      const response=await api('/api/node/revoke',{method:'POST',body:JSON.stringify({node_id:revokedId})});
+      if(epoch!==identityEpoch||revokedId!==nodeId)return;
+      if(typeof response.revoked!=='boolean')throw new Error('invalid_revocation_response');
+      nodeToken='';nodeId='';safeRemove(NODE_TOKEN_KEY);safeRemove(NODE_ID_KEY);safeRemove(DEV_PENDING_KEY);
+      resetNodePanel();
+      $('synapse-feedback').textContent='Host confirmed revocation; this browser has no node credential.';
+    } catch {if(epoch===identityEpoch)$('synapse-feedback').textContent='Host revocation NOT confirmed. Credential retained for a later attempt.';}
+  });
   let devInFlight = false;
   let devLastPoll = 0;
   function devPending() {
@@ -461,6 +555,7 @@ ${date}
 ${source}`;
   }
   async function refreshDevelopment(force=false) {
+    if(currentTab==='projects')refreshNode();
     if(!token || document.visibilityState==='hidden' || (currentTab!=='projects' && !force))return;
     if(devInFlight || (!force && Date.now()-devLastPoll<10000))return;
     devInFlight=true;const epoch=identityEpoch;
@@ -488,11 +583,18 @@ ${source}`;
         `Controller: ${(integration.controller||'unconfigured').replaceAll('_',' ')} · `+
         'Only verified observations; no phone-triggered execution.';
       let pending=devPending();
-      let active=pending ? result.tasks?.find(t=>t.request_id===pending.id) : result.tasks?.[0];
+      if(pending?.node_id && pending.node_id!==nodeId){
+        safeRemove(DEV_PENDING_KEY);
+        $('dev-feedback').textContent='Previous node identity changed. No request was replayed.';
+        pending=null;
+      }
+      let active=pending ? result.tasks?.find(t=>t.request_id===pending.id && (!pending.node_id||t.node_id===pending.node_id))
+                        : result.tasks?.find(t=>!t.node_id || t.node_id===nodeId);
       // If the response to an explicit request was lost, recover with the same
       // ID, never create a second task or replay arbitrary chat content.
       if(pending && !active && navigator.onLine) {
-        const recovered=await api('/api/dev/task',{method:'POST',body:JSON.stringify({request_id:pending.id,kind:pending.kind})});
+        const details={method:'POST',body:JSON.stringify({request_id:pending.id,kind:pending.kind})};
+        const recovered=pending.node_id ? await nodeApi('/api/node/task',details) : await api('/api/dev/task',details);
         if(epoch!==identityEpoch || !token)return;
         active=recovered;
       }
@@ -510,16 +612,22 @@ ${source}`;
   }
   async function requestDevelopment(kind) {
     if(!token){$('dev-feedback').textContent='Pair with Naroth before submitting a request.';return;}
+    if(kind!=='request_development_review' && !nodeToken){
+      $('dev-feedback').textContent='Enroll a scoped Parallax node above before requesting an observation.';return;
+    }
     if(devPending()){$('dev-feedback').textContent='An earlier request is unresolved; checking the receipt first.';refreshDevelopment(true);return;}
     if(!globalThis.crypto?.getRandomValues){$('dev-feedback').textContent='Secure request IDs require HTTPS.';return;}
     const bytes=new Uint8Array(16);crypto.getRandomValues(bytes);
     const id=Array.from(bytes,b=>b.toString(16).padStart(2,'0')).join('');
-    safeSet(DEV_PENDING_KEY,JSON.stringify({id,kind,at:Date.now()}));
+    safeSet(DEV_PENDING_KEY,JSON.stringify({id,kind,at:Date.now(),
+      ...(kind==='request_development_review'?{}:{node_id:nodeId})}));
     $('dev-task-state').textContent='Delivery unconfirmed';
     $('dev-feedback').textContent='Request stored locally. Contacting the host…';
     const epoch=identityEpoch;
     try {
-      const response=await api('/api/dev/task',{method:'POST',body:JSON.stringify({request_id:id,kind})});
+      const opts={method:'POST',body:JSON.stringify({request_id:id,kind})};
+      const response=kind==='request_development_review' ? await api('/api/dev/task',opts)
+                                                        : await nodeApi('/api/node/task',opts);
       if(epoch!==identityEpoch || !token)return;
       $('dev-feedback').textContent=response.state==='queued'?'Host acknowledged the request.':'Host response: '+response.state;
     } catch {if(epoch===identityEpoch)$('dev-feedback').textContent='Delivery unconfirmed. Reconnection will retry this same request ID, not duplicate it.';}
@@ -531,7 +639,10 @@ ${source}`;
   $('dev-cancel').addEventListener('click',async()=>{
     const entry=devPending();if(!entry){$('dev-feedback').textContent='No pending request to cancel.';return;}
     try {
-      const result=await api('/api/dev/cancel',{method:'POST',body:JSON.stringify({request_id:entry.id})});
+      if(entry.node_id && entry.node_id!==nodeId)throw new Error('node identity changed');
+      const opts={method:'POST',body:JSON.stringify({request_id:entry.id})};
+      const result=entry.node_id ? await nodeApi('/api/node/cancel',opts)
+                                 : await api('/api/dev/cancel',opts);
       if(result.state==='cancelled'){safeRemove(DEV_PENDING_KEY);$('dev-feedback').textContent='Queued request cancelled.';}
       else $('dev-feedback').textContent=`Host reports ${result.state}; an active or finished request cannot be cancelled retroactively.`;
     } catch {$('dev-feedback').textContent='Cancellation unconfirmed. The host may still process the request.';}
@@ -540,7 +651,7 @@ ${source}`;
   function tab(name) {
     if (!['home','chat','projects','diag','settings'].includes(name)) name='home';
     currentTab=name;safeSet(TAB_KEY,name);schedulePoll();
-    if(name==='projects')refreshDevelopment(true);
+    if(name==='projects'){refreshNode(true);refreshDevelopment(true);}
     for(const t of ['home','chat','projects','diag','settings']) $('view-'+t).classList.toggle('active',t===name);
     document.querySelectorAll('[data-tab]').forEach(button=>button.classList.toggle('selected',button.dataset.tab===name));
   }
@@ -645,22 +756,42 @@ ${source}`;
       $('pair-feedback').textContent='Pairing failed: '+err.message;
     }
   });
+  async function revokeNodeOnHost(ownerToken, subjectId) {
+    if(!subjectId)return true;
+    if(!ownerToken)return false;
+    const controller=new AbortController();
+    const timeout=setTimeout(()=>controller.abort(),7000);
+    try {
+      const response=await fetch('/api/node/revoke',{
+        method:'POST',
+        headers:{Authorization:'Bearer '+ownerToken,'Content-Type':'application/json'},
+        body:JSON.stringify({node_id:subjectId}),
+        cache:'no-store',credentials:'same-origin',signal:controller.signal
+      });
+      const result=await response.json();
+      return response.ok && typeof result.revoked==='boolean';
+    } catch {return false;}
+    finally {clearTimeout(timeout);}
+  }
   $('unpair').addEventListener('click',()=>{
     if(!window.confirm('Forget pairing AND erase saved conversations on this device?'))return;
-    const priorToken=token;
+    const priorToken=token, priorNodeId=nodeId;
     identityEpoch++;sharingEpoch++;hostPhoneReady=false;
     const unpairEpoch=identityEpoch;
     const revoke=revokeHostConsent(priorToken);
-    safeRemove(TOKEN_KEY);safeRemove(HISTORY_KEY);safeRemove(PHONE_DIAG_KEY);safeRemove(DEV_PENDING_KEY);token='';ready=false;
+    const revokeNode=revokeNodeOnHost(priorToken,priorNodeId);
+    safeRemove(TOKEN_KEY);safeRemove(HISTORY_KEY);safeRemove(PHONE_DIAG_KEY);
+    safeRemove(DEV_PENDING_KEY);safeRemove(NODE_TOKEN_KEY);safeRemove(NODE_ID_KEY);
+    token='';nodeToken='';nodeId='';ready=false;
     phoneConsent=false;$('phone-optin').checked=false;renderPhoneHost(null);
     conversations=Object.fromEntries(MODES.map(m=>[m,emptySession()]));renderChat();
     connection('','Unpaired');clearPrivateView();
     $('pair-feedback').textContent='Local token and chats erased. Checking host sharing revocation…';
-    revoke.then(ok=>{
-      if (identityEpoch===unpairEpoch && !token)
-        $('pair-feedback').textContent=ok
-          ? 'Local token and chats erased; host phone sharing disabled.'
-          : 'Local token and chats erased. Host revocation was NOT confirmed; reconnect to disable sharing there.';
+    Promise.all([revoke,revokeNode]).then(([sharingOk,nodeOk])=>{
+      if(identityEpoch!==unpairEpoch||token)return;
+      $('pair-feedback').textContent=(sharingOk && nodeOk)
+        ? 'Local data erased; host phone sharing and node revocation confirmed.'
+        : 'Local credentials erased. Host revocation was NOT confirmed for one or more permissions; owner review may be needed.';
     });
   });
   async function checkUpdates(){
@@ -738,10 +869,18 @@ ${source}`;
   // must not keep talking or re-enabling collection after another tab unpairs.
   window.addEventListener('storage',event=>{
     if(event.key===DEV_PENDING_KEY && currentTab==='projects')refreshDevelopment(true);
+    if(event.key===NODE_TOKEN_KEY||event.key===NODE_ID_KEY){
+      identityEpoch++;
+      nodeToken=safeGet(NODE_TOKEN_KEY)||'';
+      nodeId=safeGet(NODE_ID_KEY)||'';
+      if(currentTab==='projects')refreshNode(true);
+    }
     if(event.key===TOKEN_KEY){
       identityEpoch++;sharingEpoch++;hostPhoneReady=false;
       token=event.newValue||'';
       if(!token){
+        safeRemove(NODE_TOKEN_KEY);safeRemove(NODE_ID_KEY);
+        nodeToken='';nodeId='';resetNodePanel();
         safeRemove(DEV_PENDING_KEY);phoneConsent=false;$('phone-optin').checked=false;
         conversationEpoch++;
         conversations=Object.fromEntries(MODES.map(mode=>[mode,emptySession()]));

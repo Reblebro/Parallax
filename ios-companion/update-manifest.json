@@ -1,0 +1,19 @@
+{
+  "format": "seth-ios-release-v1",
+  "sequence": 12,
+  "version": "0.7.3",
+  "files": {
+    "server.py": "e59b4a829495cecc867e1d22b0c5aaef49e668293ff1c8cb196647b35fb31774",
+    "monitor.py": "5924dd9ed775461f313a27b3070a0b1dd8e8326ebad55fb4262c033fb0fbdcc6",
+    "synapse.py": "fbfa8c0a9308b9896ef785e407b43c01a38f34ae245f5fcfa68e9d9d60d27896",
+    "updater.py": "f9e8069e8e583cf3dac138c582433beeacd49e946bf045f694a2e453b005adec",
+    "index.html": "8cccd469a8e01a008590734e3142667b041663e5469317f007764bd043076fde",
+    "app.js": "e0f5f7580c2811942cb119ed97ac47bfb25613321fa7722bbb0c75dab74b6570",
+    "style.css": "4c69a5874fd5a5e98f173b8f1a48a56ad5cf120f2bf6bc560a7d8f3f3c051b0a",
+    "sw.js": "487a582d2b0a3d95154f9d189fa530581c3e95fa8f14fca063768f9072cd2fe9",
+    "manifest.webmanifest": "3c59a8f21d6e64beca1b81d6845278c172a4ad50f288ab532cb73c6880414727",
+    "icon.svg": "a4224621601e9d93e0603c6689030dd384c44a776c12b6c7d9779f3cfa48e56e",
+    "icon-192.png": "34ce18401fc082f9769a1992f7d4816c4ea048a7a378d8cc85f045aba741faad",
+    "icon-512.png": "92c8cd2238900204da6f330ecd0bdb6e8a33400abfb907d7b05323626744038b"
+  }
+}

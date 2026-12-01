@@ -1,21 +1,47 @@
-name: Parallax baseline validation
+name: Parallax candidate validation
 
 on:
   push:
-    branches: [main]
+    branches: [main, 'synapse-*']
   pull_request:
 
 jobs:
-  mobile-shell:
+  candidate:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
-      - name: Python PWA and backend smoke checks
+      - name: Python source and credential boundary tests
         run: python3 -m unittest discover -s tests -p 'test_*.py' -v
+      - name: Existing mobile host and new Synapse HTTP tests
+        env:
+          PYTHONPATH: ios-companion
+        run: python3 -m unittest discover -s ios-companion/tests -p 'test_*.py' -v
       - name: JavaScript syntax
         run: |
           node --check ios-companion/app.js
           node --check ios-companion/sw.js
+      - name: Offline service worker behavior
+        run: node ios-companion/tests/smoke_sw.js
+      - name: Shell installer syntax and deterministic manifest
+        run: |
+          bash -n ios-companion/install_service.sh
+          python3 tools/build_candidate_manifest.py --verify
+      - name: Python compile and pinned source integrity
+        env:
+          PYTHONPATH: ios-companion
+        run: |
+          python3 -m compileall -q ios-companion
+          python3 - <<'PY'
+          import sys
+          from pathlib import Path
+          sys.path.insert(0,'ios-companion')
+          import updater
+          result=updater.inspect_source(Path('ios-companion'))
+          assert result['integrity']=='verified',result
+          assert result['version']=='0.7.3',result
+          assert result['sequence']==12,result
+          print('Verified exact 12-file Parallax candidate:',result['total_bytes'],'bytes')
+          PY

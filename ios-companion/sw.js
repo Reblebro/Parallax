@@ -1,7 +1,7 @@
 /* Parallax: only verified same-version app shell assets are stored offline.
  * Private API responses are always passed through and never cached. */
-const VERSION = '0.7.2';
-const CACHE = 'seth-ios-shell-v0.7.2';
+const VERSION = '0.7.3';
+const CACHE = 'parallax-shell-v0.7.3';
 const ASSETS = ['/', '/index.html', '/style.css', '/app.js', '/manifest.webmanifest', '/icon-192.png', '/icon-512.png', '/icon.svg'];
 
 async function verifiedShell(cache) {
@@ -33,7 +33,7 @@ self.addEventListener('install', event => {
 });
 self.addEventListener('activate', event => {
   event.waitUntil(Promise.all([
-    caches.keys().then(keys => Promise.all(keys.filter(key => key !== CACHE && key.startsWith('seth-ios-shell-')).map(key => caches.delete(key)))),
+    caches.keys().then(keys => Promise.all(keys.filter(key => key !== CACHE && (key.startsWith('seth-ios-shell-') || key.startsWith('parallax-shell-'))).map(key => caches.delete(key)))),
     self.clients.claim()
   ]));
 });

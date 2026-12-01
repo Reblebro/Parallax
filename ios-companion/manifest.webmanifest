@@ -1,0 +1,26 @@
+{
+  "name": "Parallax | Naroth Node",
+  "short_name": "Parallax",
+  "description": "Private mobile interface for Naroth, owner-authorized node status, requests and receipts.",
+  "id": "/",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "background_color": "#060916",
+  "theme_color": "#060916",
+  "orientation": "portrait-primary",
+  "icons": [
+    {
+      "src": "/icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any maskable"
+    },
+    {
+      "src": "/icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any maskable"
+    }
+  ]
+}
