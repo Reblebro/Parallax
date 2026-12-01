@@ -756,22 +756,42 @@ ${source}`;
       $('pair-feedback').textContent='Pairing failed: '+err.message;
     }
   });
+  async function revokeNodeOnHost(ownerToken, subjectId) {
+    if(!subjectId)return true;
+    if(!ownerToken)return false;
+    const controller=new AbortController();
+    const timeout=setTimeout(()=>controller.abort(),7000);
+    try {
+      const response=await fetch('/api/node/revoke',{
+        method:'POST',
+        headers:{Authorization:'Bearer '+ownerToken,'Content-Type':'application/json'},
+        body:JSON.stringify({node_id:subjectId}),
+        cache:'no-store',credentials:'same-origin',signal:controller.signal
+      });
+      const result=await response.json();
+      return response.ok && typeof result.revoked==='boolean';
+    } catch {return false;}
+    finally {clearTimeout(timeout);}
+  }
   $('unpair').addEventListener('click',()=>{
     if(!window.confirm('Forget pairing AND erase saved conversations on this device?'))return;
-    const priorToken=token;
+    const priorToken=token, priorNodeId=nodeId;
     identityEpoch++;sharingEpoch++;hostPhoneReady=false;
     const unpairEpoch=identityEpoch;
     const revoke=revokeHostConsent(priorToken);
-    safeRemove(TOKEN_KEY);safeRemove(HISTORY_KEY);safeRemove(PHONE_DIAG_KEY);safeRemove(DEV_PENDING_KEY);token='';ready=false;
+    const revokeNode=revokeNodeOnHost(priorToken,priorNodeId);
+    safeRemove(TOKEN_KEY);safeRemove(HISTORY_KEY);safeRemove(PHONE_DIAG_KEY);
+    safeRemove(DEV_PENDING_KEY);safeRemove(NODE_TOKEN_KEY);safeRemove(NODE_ID_KEY);
+    token='';nodeToken='';nodeId='';ready=false;
     phoneConsent=false;$('phone-optin').checked=false;renderPhoneHost(null);
     conversations=Object.fromEntries(MODES.map(m=>[m,emptySession()]));renderChat();
     connection('','Unpaired');clearPrivateView();
     $('pair-feedback').textContent='Local token and chats erased. Checking host sharing revocation…';
-    revoke.then(ok=>{
-      if (identityEpoch===unpairEpoch && !token)
-        $('pair-feedback').textContent=ok
-          ? 'Local token and chats erased; host phone sharing disabled.'
-          : 'Local token and chats erased. Host revocation was NOT confirmed; reconnect to disable sharing there.';
+    Promise.all([revoke,revokeNode]).then(([sharingOk,nodeOk])=>{
+      if(identityEpoch!==unpairEpoch||token)return;
+      $('pair-feedback').textContent=(sharingOk && nodeOk)
+        ? 'Local data erased; host phone sharing and node revocation confirmed.'
+        : 'Local credentials erased. One or more host revocations were NOT confirmed; owner review may be needed.';
     });
   });
   async function checkUpdates(){
@@ -849,10 +869,18 @@ ${source}`;
   // must not keep talking or re-enabling collection after another tab unpairs.
   window.addEventListener('storage',event=>{
     if(event.key===DEV_PENDING_KEY && currentTab==='projects')refreshDevelopment(true);
+    if(event.key===NODE_TOKEN_KEY||event.key===NODE_ID_KEY){
+      identityEpoch++;
+      nodeToken=safeGet(NODE_TOKEN_KEY)||'';
+      nodeId=safeGet(NODE_ID_KEY)||'';
+      if(currentTab==='projects')refreshNode(true);
+    }
     if(event.key===TOKEN_KEY){
       identityEpoch++;sharingEpoch++;hostPhoneReady=false;
       token=event.newValue||'';
       if(!token){
+        safeRemove(NODE_TOKEN_KEY);safeRemove(NODE_ID_KEY);
+        nodeToken='';nodeId='';resetNodePanel();
         safeRemove(DEV_PENDING_KEY);phoneConsent=false;$('phone-optin').checked=false;
         conversationEpoch++;
         conversations=Object.fromEntries(MODES.map(mode=>[mode,emptySession()]));
