@@ -33,7 +33,7 @@ self.addEventListener('install', event => {
 });
 self.addEventListener('activate', event => {
   event.waitUntil(Promise.all([
-    caches.keys().then(keys => Promise.all(keys.filter(key => key !== CACHE && key.startsWith('seth-ios-shell-')).map(key => caches.delete(key)))),
+    caches.keys().then(keys => Promise.all(keys.filter(key => key !== CACHE && (key.startsWith('seth-ios-shell-') || key.startsWith('parallax-shell-'))).map(key => caches.delete(key)))),
     self.clients.claim()
   ]));
 });
