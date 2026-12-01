@@ -912,6 +912,35 @@ class Handler(BaseHTTPRequestHandler):
             if not 0 < n <= MAX_BODY:
                 return self.send_json(413, {"error": "request too large"})
             req = json.loads(self.rfile.read(n))
+            if path == "/api/node/enroll":
+                if NODE_REGISTRY is None:return self.send_json(503,{'error':'node_registry_unavailable'})
+                if n>512 or type(req) is not dict or set(req)!={'label','scopes'}:
+                    raise ValueError('invalid enrollment')
+                try:issued=NODE_REGISTRY.issue(req['label'],req['scopes'],
+                                               review_allowed=integration_preflight()['review_requests'])
+                except PermissionError:return self.send_json(403,{'error':'review_enrollment_disabled'})
+                except OverflowError:return self.send_json(429,{'error':'node_limit_reached'})
+                return self.send_json(201,issued)
+            if path == "/api/node/revoke":
+                if NODE_REGISTRY is None:return self.send_json(503,{'error':'node_registry_unavailable'})
+                if n>256 or type(req) is not dict or set(req)!={'node_id'}:
+                    raise ValueError('invalid revocation')
+                return self.send_json(200,{'revoked':NODE_REGISTRY.revoke(req['node_id'])})
+            if path == "/api/node/task":
+                if n>512 or type(req) is not dict or set(req)!={'request_id','kind'}:
+                    raise ValueError('invalid node task')
+                kind=req['kind']
+                if kind not in ('inspect_mobile_source','observe_self_development','request_development_review'):
+                    raise ValueError('unsupported node task')
+                scope='task:review' if kind=='request_development_review' else 'task:observe'
+                subject=NODE_REGISTRY.authenticate(self.headers.get('Authorization',''),required=scope)
+                if subject is None:return self.send_json(403,{'error':'node_scope_or_credential_denied'})
+                if kind=='request_development_review' and not integration_preflight()['review_requests']:
+                    return self.send_json(403,{'error':'host_review_requests_disabled'})
+                if DEV_QUEUE is None:return self.send_json(503,{'error':'task_queue_unavailable'})
+                try:result=DEV_QUEUE.submit(req['request_id'],kind,node_id=subject['node_id'])
+                except OverflowError:return self.send_json(429,{'error':'task_queue_full'})
+                return self.send_json(202,result)
             if path == "/api/dev/task":
                 if type(req) is not dict or set(req)!={'request_id','kind'}:
                     raise ValueError('invalid task payload')
