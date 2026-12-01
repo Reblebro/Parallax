@@ -81,7 +81,7 @@ import sys,json
 from pathlib import Path
 print(json.loads((Path(sys.argv[1])/'update-manifest.json').read_text())['sequence'])
 PYSEQ
-)" -lt 11 ]]; then
+)" -lt 12 ]]; then
   pointer="$app/.parallax-next-$$"
   ln -s "$release" "$pointer"
   mv -Tf "$pointer" "$app/current"
