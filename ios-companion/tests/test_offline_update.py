@@ -8,7 +8,7 @@ ROOT=Path(__file__).resolve().parents[1]
 class OfflineShellTests(TestCase):
     def test_app_shell_updates_as_a_single_release(self):
         sw=(ROOT/'sw.js').read_text()
-        self.assertIn("seth-ios-shell-v0.7.3",sw)
+        self.assertIn("parallax-shell-v0.7.3",sw)
         self.assertIn('Promise.all(ASSETS.map(',sw)
         self.assertIn("crypto.subtle.digest('SHA-256'",sw)
         self.assertIn('manifest.files[file] === hex',sw)
