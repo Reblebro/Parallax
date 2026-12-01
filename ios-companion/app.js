@@ -791,7 +791,7 @@ ${source}`;
       if(identityEpoch!==unpairEpoch||token)return;
       $('pair-feedback').textContent=(sharingOk && nodeOk)
         ? 'Local data erased; host phone sharing and node revocation confirmed.'
-        : 'Local credentials erased. One or more host revocations were NOT confirmed; owner review may be needed.';
+        : 'Local credentials erased. Host revocation was NOT confirmed for one or more permissions; owner review may be needed.';
     });
   });
   async function checkUpdates(){
