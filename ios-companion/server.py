@@ -897,11 +897,11 @@ class Handler(BaseHTTPRequestHandler):
 
     def do_POST(self):
         path = urlsplit(self.path).path
-        if path not in ("/api/chat", "/api/client-event", "/api/phone-sample", "/api/phone-clear", "/api/phone-consent", "/api/dev/task", "/api/dev/cancel", "/api/node/enroll", "/api/node/revoke", "/api/node/task"):
+        if path not in ("/api/chat", "/api/client-event", "/api/phone-sample", "/api/phone-clear", "/api/phone-consent", "/api/dev/task", "/api/dev/cancel", "/api/node/enroll", "/api/node/revoke", "/api/node/task", "/api/node/cancel"):
             return self.send_json(404, {"error": "not found"})
         if not self.safe_origin():
             return self.send_json(403,{"error":"origin_not_authorized"})
-        if path=="/api/node/task":
+        if path in ("/api/node/task","/api/node/cancel"):
             if NODE_REGISTRY is None:return self.send_json(503,{'error':'node_registry_unavailable'})
         elif not self.authorized():
             return self.send_json(403, {"error": "not authorized"})
@@ -926,6 +926,16 @@ class Handler(BaseHTTPRequestHandler):
                 if n>256 or type(req) is not dict or set(req)!={'node_id'}:
                     raise ValueError('invalid revocation')
                 return self.send_json(200,{'revoked':NODE_REGISTRY.revoke(req['node_id'])})
+            if path == "/api/node/cancel":
+                if n>256 or type(req) is not dict or set(req)!={'request_id'}:
+                    raise ValueError('invalid node cancellation')
+                bearer=self.headers.get('Authorization','')
+                subject=NODE_REGISTRY.authenticate(bearer,required='task:observe')
+                if subject is None:subject=NODE_REGISTRY.authenticate(bearer,required='task:review')
+                if subject is None:return self.send_json(403,{'error':'node_scope_or_credential_denied'})
+                if DEV_QUEUE is None:return self.send_json(503,{'error':'task_queue_unavailable'})
+                result=DEV_QUEUE.cancel(req['request_id'],node_id=subject['node_id'])
+                return self.send_json(200,result) if result else self.send_json(404,{'error':'receipt_not_found'})
             if path == "/api/node/task":
                 if n>512 or type(req) is not dict or set(req)!={'request_id','kind'}:
                     raise ValueError('invalid node task')
