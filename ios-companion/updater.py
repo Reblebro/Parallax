@@ -242,7 +242,7 @@ def installed_sequence(current):
         raise RuntimeError('installed release is corrupt or incomplete; refusing activation') from exc
 
 
-def probe(version, port=8787, attempts=18):
+def probe(version, port=8791, attempts=18):
     """Verify *this release* is running AND its collector is producing samples.
 
     The readiness endpoint is authenticated; a responding HTTP process alone is
@@ -278,9 +278,9 @@ def probe(version, port=8787, attempts=18):
 
 def get_local_token():
     """Use only the locally configured secret, never a GitHub-supplied value."""
-    value = os.environ.get('SETH_IOS_TOKEN')
+    value = os.environ.get('PARALLAX_TOKEN') or os.environ.get('SETH_IOS_TOKEN')
     if value is None:
-        path = Path(os.environ.get('SETH_IOS_TOKEN_FILE', '~/.config/seth-ios/token')).expanduser()
+        path = Path(os.environ.get('PARALLAX_TOKEN_FILE',os.environ.get('SETH_IOS_TOKEN_FILE','~/.config/parallax/token'))).expanduser()
         if path.is_symlink() or path.stat().st_mode & 0o077:
             raise ValueError('unsafe local pairing token file')
         value = path.read_text(encoding='utf-8').strip()
@@ -290,7 +290,7 @@ def get_local_token():
 
 
 def restart_service():
-    cmd=subprocess.run(['systemctl','--user','restart','seth-ios.service'],timeout=15,capture_output=True)
+    cmd=subprocess.run(['systemctl','--user','restart','parallax.service'],timeout=15,capture_output=True)
     return cmd.returncode==0
 
 
@@ -313,8 +313,8 @@ def switch(current, target):
     os.replace(temp,current)
 
 
-def update(root=None, port=8787, check_only=False):
-    root=Path(root or '~/.local/share/seth-ios').expanduser()
+def update(root=None, port=8791, check_only=False):
+    root=Path(root or '~/.local/share/parallax').expanduser()
     private_directory(root)
     lockfile=root/'update.lock'
     if lockfile.is_symlink():
