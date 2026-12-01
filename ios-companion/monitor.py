@@ -326,6 +326,10 @@ class MobileDevQueue:
                 id TEXT PRIMARY KEY, kind TEXT NOT NULL, created INTEGER NOT NULL,
                 expires INTEGER NOT NULL, state TEXT NOT NULL, finished INTEGER,
                 result TEXT, CHECK(length(id)=32))""")
+            # Existing owner installations retain their task receipts across this migration.
+            columns={r[1] for r in db.execute('PRAGMA table_info(mobile_dev_tasks)')}
+            if 'node_id' not in columns:
+                db.execute('ALTER TABLE mobile_dev_tasks ADD COLUMN node_id TEXT')
             # A restarted worker must not imply that an abandoned task is running.
             db.execute("UPDATE mobile_dev_tasks SET state='interrupted',finished=? WHERE state='processing'", (int(time.time()),))
 
@@ -343,30 +347,37 @@ class MobileDevQueue:
     @staticmethod
     def row(value):
         if value is None: return None
-        rid,kind,created,expires,state,finished,result=value
+        rid,kind,created,expires,state,finished,result=value[:7]
+        node_id=value[7] if len(value)>7 else None
         parsed=_json.loads(result) if result else None
         return {'request_id':rid,'kind':kind,'created_at':created,'expires_at':expires,
-                'state':state,'finished_at':finished,'result':parsed}
+                'state':state,'finished_at':finished,'result':parsed,'node_id':node_id}
 
-    def submit(self,request_id,kind,now=None):
+    def submit(self,request_id,kind,now=None,node_id=None):
         rid=self.clean_id(request_id)
+        if node_id is not None:self.clean_id(node_id)
         if type(kind) is not str or kind not in DEV_KINDS:raise ValueError('unsupported development task')
         now=int(time.time() if now is None else now)
         with self._db() as db:
             row=db.execute('SELECT * FROM mobile_dev_tasks WHERE id=?',(rid,)).fetchone()
             if row is not None:
-                if row[1]!=kind:raise ValueError('request ID already used for another task')
+                if row[1]!=kind or row[7]!=node_id:raise ValueError('request ID belongs to a different node or action')
                 return dict(self.row(row),duplicate=True)
             count=db.execute("SELECT count(*) FROM mobile_dev_tasks WHERE state IN ('queued','processing')").fetchone()[0]
             if count>=24:raise OverflowError('queue capacity reached')
-            db.execute('INSERT INTO mobile_dev_tasks(id,kind,created,expires,state) VALUES (?,?,?,?,?)',
-                       (rid,kind,now,now+DEV_TTL,'queued'))
+            db.execute('INSERT INTO mobile_dev_tasks(id,kind,created,expires,state,node_id) VALUES (?,?,?,?,?,?)',
+                       (rid,kind,now,now+DEV_TTL,'queued',node_id))
             return dict(self.row(db.execute('SELECT * FROM mobile_dev_tasks WHERE id=?',(rid,)).fetchone()),duplicate=False)
 
-    def read(self,request_id):
+    def read(self,request_id,node_id=None):
         rid=self.clean_id(request_id)
+        if node_id is not None:self.clean_id(node_id)
         with self._db() as db:
-            return self.row(db.execute('SELECT * FROM mobile_dev_tasks WHERE id=?',(rid,)).fetchone())
+            if node_id is None:
+                row=db.execute('SELECT * FROM mobile_dev_tasks WHERE id=?',(rid,)).fetchone()
+            else:
+                row=db.execute('SELECT * FROM mobile_dev_tasks WHERE id=? AND node_id=?',(rid,node_id)).fetchone()
+            return self.row(row)
 
     def list_recent(self,limit=8):
         if type(limit) is not int or not 1<=limit<=20:raise ValueError('invalid limit')
