@@ -805,6 +805,28 @@ class Handler(BaseHTTPRequestHandler):
             mime = "application/manifest+json" if path.endswith("webmanifest") else guess_type(file.name)[0] or "application/octet-stream"
             cache = "no-store" if path in ("/", "/index.html", "/sw.js", "/app.js", "/style.css") else "public, max-age=86400"
             return self.send_bytes(200, body, mime, cache)
+        if path in ("/api/node/handshake","/api/node/task"):
+            if NODE_REGISTRY is None:return self.send_json(503,{'error':'node_registry_unavailable'})
+            try:subject=NODE_REGISTRY.authenticate(self.headers.get("Authorization",""))
+            except (OSError,sqlite3.Error):
+                return self.send_json(503,{'error':'node_registry_unavailable'})
+            if subject is None:return self.send_json(401,{'error':'node_credential_required'})
+            if path=="/api/node/handshake":
+                try:
+                    integration=integration_preflight()
+                    status=supervisor_observation(operator_paths()['state'])
+                    return self.send_json(200,node_handshake(subject,integration,status,VERSION,DEV_QUEUE is not None))
+                except (OSError,sqlite3.Error):
+                    return self.send_json(503,{'error':'controller_status_unavailable'})
+            query=parse_qs(parsed.query)
+            if set(query)!={'id'} or len(query['id'])!=1:
+                return self.send_json(400,{'error':'invalid_request_id'})
+            if DEV_QUEUE is None:return self.send_json(503,{'error':'task_queue_unavailable'})
+            try:receipt=DEV_QUEUE.read(query['id'][0],node_id=subject['node_id'])
+            except ValueError:return self.send_json(400,{'error':'invalid_request_id'})
+            except (OSError,sqlite3.Error):
+                return self.send_json(503,{'error':'task_queue_unavailable'})
+            return self.send_json(200,receipt) if receipt else self.send_json(404,{'error':'receipt_not_found'})
         if path not in ("/api/overview", "/api/diagnostics", "/api/version", "/api/projects", "/api/events", "/api/telemetry", "/api/snapshot", "/api/update", "/api/phone", "/api/readiness", "/api/self-audit", "/api/dev/status", "/api/dev/task"):
             return self.send_json(404, {"error": "not found"})
         if not self.authorized():
