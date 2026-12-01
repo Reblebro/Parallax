@@ -50,12 +50,19 @@ class NodeRegistry:
                 or len(set(map(str, scopes))) != len(scopes) \
                 or any(type(s) is not str or s not in SCOPES for s in scopes):
             raise ValueError("invalid node scopes")
+        if "status:read" not in scopes:
+            raise ValueError("status:read is required for node recovery")
         if "task:review" in scopes and not review_allowed:
             raise PermissionError("owner review enrollment disabled")
         now = int(time.time() if now is None else now)
         token = "px1_" + secrets.token_urlsafe(32)
         node_id = secrets.token_hex(16)
         with self.monitor._db() as db:
+            # A write reservation makes the per-node enrollment cap atomic.
+            db.execute("BEGIN IMMEDIATE")
+            db.execute("DELETE FROM parallax_nodes WHERE expires_at<? OR "
+                       "(revoked_at IS NOT NULL AND revoked_at<?)",
+                       (now-30*86400,now-30*86400))
             active = db.execute("SELECT COUNT(*) FROM parallax_nodes "
                                 "WHERE revoked_at IS NULL AND expires_at>?", (now,)).fetchone()[0]
             if active >= 8:
