@@ -20,6 +20,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from mimetypes import guess_type
 from urllib.parse import urlsplit, parse_qs
 from monitor import Monitor, MobileDevQueue, validate_phone
+from synapse import NodeRegistry, handshake as node_handshake, supervisor_observation
 
 ROOT = Path(__file__).resolve().parent
 def detect_repo():
@@ -50,6 +51,7 @@ VERSION = "0.7.2"
 MONITOR = None
 DEV_QUEUE = None
 DEV_WORKER = None
+NODE_REGISTRY = None
 STATUS_CACHE_LOCK = threading.Lock()
 STATUS_CACHE = {"at": 0, "value": None}
 REPORT_CACHE_LOCK = threading.Lock()
@@ -720,6 +722,10 @@ def run_dev_worker(queue,stop):
             if item is None:
                 stop.wait(1.0);continue
             try:
+                # Check revocation again at dispatch, not merely at HTTP submission.
+                if item.get('node_id') and (NODE_REGISTRY is None or not NODE_REGISTRY.active(item['node_id'])):
+                    queue.finish(item['request_id'],'failed',{'reason':'origin_node_revoked_or_expired'})
+                    continue
                 result=process_mobile_dev_task(item['kind'])
                 queue.finish(item['request_id'],'awaiting_authorization' if item['kind']=='request_development_review' else 'completed',result)
             except (OSError,ValueError,TypeError,RuntimeError,ImportError,SyntaxError):
@@ -928,7 +934,7 @@ class Handler(BaseHTTPRequestHandler):
 
 
 def main(argv=None):
-    global MONITOR, DEV_QUEUE, DEV_WORKER, REPO
+    global MONITOR, DEV_QUEUE, DEV_WORKER, NODE_REGISTRY, REPO
     ap = argparse.ArgumentParser(description=__doc__)
     ap.add_argument("--host", default="127.0.0.1", help="Default loopback-only; use an authenticated HTTPS reverse proxy for iPhone")
     ap.add_argument("--port", type=int, default=8787)
@@ -958,6 +964,7 @@ def main(argv=None):
     MONITOR = Monitor(state_dir, monitor_sample, monitor_reports, monitor_events)
     MONITOR.start()
     DEV_QUEUE = MobileDevQueue(MONITOR)
+    NODE_REGISTRY = NodeRegistry(MONITOR)
     DEV_WORKER = threading.Event()
     dev_thread = threading.Thread(target=run_dev_worker,args=(DEV_QUEUE,DEV_WORKER),
                                   daemon=True,name='seth-mobile-observer')
