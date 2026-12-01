@@ -54,3 +54,12 @@
 /* Real evidence controls: hidden authorization never leaves a clickable ghost. */
 .dev-actions button[hidden]{display:none!important}
 .dev-cells strong{line-height:1.4;min-height:1.4em}
+
+/* Project Synapse: clear permission/bridge hierarchy, no animated background worker. */
+.synapse-node{border-color:#534479;background:linear-gradient(145deg,#1b1a34 0%,#101d33 54%,#0a1325 100%)}
+.synapse-node .eyebrow{color:#b8a6f7}
+.synapse-node .dev-head .mini-pill{white-space:nowrap;max-width:44%;overflow:hidden;text-overflow:ellipsis}
+.synapse-node .dev-actions #synapse-enroll{grid-column:1/-1}
+.synapse-node .hint{margin-top:12px;font-size:10px;line-height:1.55;color:#92a2ba}
+.synapse-node button:focus-visible{outline:2px solid #c5b1ff;outline-offset:3px}
+@media(max-width:370px){.synapse-node .dev-actions #synapse-enroll{grid-column:auto}}
