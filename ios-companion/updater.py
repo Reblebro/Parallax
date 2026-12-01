@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Seth.iOS opt-in managed GitHub source updater (standard library only).
+"""Parallax opt-in managed GitHub source updater (standard library only).
 
 Downloads allowlisted app files at one immutable Git commit; validates the
 release SHA-256 manifest; stages and checks them; atomically switches the app;
@@ -139,7 +139,7 @@ def verify_files(root, manifest):
     if f"const APP_VERSION = '{manifest['version']}'" not in (root/'app.js').read_text():
         raise ValueError('browser release identity mismatch')
     if (f"const VERSION = '{manifest['version']}'" not in (root/'sw.js').read_text()
-            or f"seth-ios-shell-v{manifest['version']}" not in (root/'sw.js').read_text()):
+            or f"parallax-shell-v{manifest['version']}" not in (root/'sw.js').read_text()):
         raise ValueError('offline shell release identity mismatch')
     node = shutil.which('node')
     if node:
