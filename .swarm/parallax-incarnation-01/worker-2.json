@@ -1,0 +1,53 @@
+{
+  "schema": 1,
+  "session": "parallax-incarnation-01",
+  "worker": 2,
+  "revision": 1,
+  "updated_utc": "2026-12-01T23:17:02.951Z",
+  "state": "claimed",
+  "base_commit": "ad5f4b29a4bdb3f8fbca5502d28b24bf2896626e",
+  "code_branch": "swarm/parallax-incarnation-01/w2",
+  "code_head": "ad5f4b29a4bdb3f8fbca5502d28b24bf2896626e",
+  "owned_paths": [
+    "ios-native/Parallax/Views/"
+  ],
+  "owned_symbols": [
+    "ParallaxWorkspace",
+    "ParallaxViewState",
+    "ParallaxViewActions"
+  ],
+  "goal": "Native UI, interaction, pairing, recovery and presentation tests",
+  "done": [
+    "Verified baseline exists and is 61 commits ahead of main; all four status refs initially missing"
+  ],
+  "next": [
+    "Implement independent presentation interface and SwiftUI views"
+  ],
+  "blockers": [
+    "Awaiting W1 source inclusion and W3 transport contract; use explicit dependency injection, no production mocks"
+  ],
+  "dependencies": [
+    "W1",
+    "W3",
+    "W4"
+  ],
+  "messages": [
+    {
+      "recipient": 1,
+      "request": "Include all Views/*.swift; root integrates ParallaxWorkspace via state and actions, contract to follow"
+    },
+    {
+      "recipient": 3,
+      "request": "Provide exact native API models, scope names and pairing/receipt contracts; UI uses view-specific adapter until agreed"
+    },
+    {
+      "recipient": 4,
+      "request": "Coordinate native accessibility/UI test fixtures; no overlap with lifecycle"
+    }
+  ],
+  "tests": [],
+  "artifacts": [],
+  "metrics": {},
+  "handoff": null,
+  "production_authorized": false
+}
