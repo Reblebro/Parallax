@@ -2,10 +2,10 @@
 # Parallax v0.7.3: user-initiated installation. Private loopback host, managed versioned releases.
 set -euo pipefail
 source_dir="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
-app="$HOME/.local/share/seth-ios"
+app="$HOME/.local/share/parallax"
 units="$HOME/.config/systemd/user"
-mkdir -p "$app/releases" "$app/updates" "$units" "$HOME/.config/seth-ios"
-chmod 700 "$app" "$app/releases" "$app/updates" "$HOME/.config/seth-ios"
+mkdir -p "$app/releases" "$app/updates" "$units" "$HOME/.config/parallax"
+chmod 700 "$app" "$app/releases" "$app/updates" "$HOME/.config/parallax"
 # Update the installed managed release only after verifying every source hash.
 release="$app/releases/0.7.3-initial"
 old_target=""
@@ -65,10 +65,10 @@ restore_previous() {
     if [[ -n "$old_target" ]]; then
       ln -s "$old_target" "$app/.restore-$$"
       mv -Tf "$app/.restore-$$" "$app/current"
-      systemctl --user restart seth-ios.service || true
+      systemctl --user restart parallax.service || true
     else
       rm -f "$app/current"
-      systemctl --user stop seth-ios.service || true
+      systemctl --user stop parallax.service || true
     fi
     echo 'Parallax startup verification failed; previous installation restored.' >&2
   fi
@@ -82,20 +82,20 @@ from pathlib import Path
 print(json.loads((Path(sys.argv[1])/'update-manifest.json').read_text())['sequence'])
 PYSEQ
 )" -lt 11 ]]; then
-  pointer="$app/.seth-next-$$"
+  pointer="$app/.parallax-next-$$"
   ln -s "$release" "$pointer"
   mv -Tf "$pointer" "$app/current"
   changed=1
 fi
-cat > "$units/seth-ios.service" <<'UNIT'
+cat > "$units/parallax.service" <<'UNIT'
 [Unit]
 Description=Parallax v0.7.3 private bridge + host telemetry collector
 After=network.target
 
 [Service]
 Type=simple
-ExecStart=/usr/bin/python3 %h/.local/share/seth-ios/current/server.py --host 127.0.0.1 --port 8787
-WorkingDirectory=%h/.local/share/seth-ios/current
+ExecStart=/usr/bin/python3 %h/.local/share/parallax/current/server.py --host 127.0.0.1 --port 8791
+WorkingDirectory=%h/.local/share/parallax/current
 Restart=on-failure
 RestartSec=5
 UMask=0077
@@ -105,20 +105,20 @@ PrivateTmp=true
 [Install]
 WantedBy=default.target
 UNIT
-cat > "$units/seth-ios-updater.service" <<'UNIT'
+cat > "$units/parallax-updater.service" <<'UNIT'
 [Unit]
 Description=Parallax pinned GitHub update check and atomic activation
 After=network-online.target
 
 [Service]
 Type=oneshot
-ExecStart=/usr/bin/python3 %h/.local/share/seth-ios/current/updater.py
+ExecStart=/usr/bin/python3 %h/.local/share/parallax/current/updater.py
 UMask=0077
 NoNewPrivileges=true
 PrivateTmp=true
 TimeoutStartSec=200
 UNIT
-cat > "$units/seth-ios-updater.timer" <<'UNIT'
+cat > "$units/parallax-updater.timer" <<'UNIT'
 [Unit]
 Description=Check for Parallax updates every 15 minutes
 
@@ -127,15 +127,15 @@ OnBootSec=2min
 OnUnitActiveSec=15min
 RandomizedDelaySec=30s
 Persistent=true
-Unit=seth-ios-updater.service
+Unit=parallax-updater.service
 
 [Install]
 WantedBy=timers.target
 UNIT
 systemctl --user daemon-reload
-systemctl --user enable --now seth-ios.service
-systemctl --user restart seth-ios.service
-systemctl --user enable --now seth-ios-updater.timer
+systemctl --user enable --now parallax.service
+systemctl --user restart parallax.service
+systemctl --user enable --now parallax-updater.timer
 python3 - "$app/current" <<'PYPROBE'
 import sys
 from pathlib import Path
@@ -147,7 +147,7 @@ if not updater.probe('0.7.3'):
 PYPROBE
 changed=0
 trap - ERR
-printf 'Parallax v0.7.3 installed on 127.0.0.1:8787; local host telemetry collects every 2s.\n'
+printf 'Parallax v0.7.3 installed on 127.0.0.1:8791; local host telemetry collects every 2s.\n'
 printf 'A private HTTPS proxy is required for the iPhone; service worker updates its UI after host activation.\n'
 printf 'GitHub source updates run via gh authentication and a 15-minute user timer.\n'
-printf 'Pairing token: cat ~/.config/seth-ios/token (do not publish).\n'
+printf 'Pairing token: cat ~/.config/parallax/token (do not publish).\n'
